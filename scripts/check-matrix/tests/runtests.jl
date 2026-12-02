@@ -229,7 +229,7 @@ end
         "- name:";
         limit=2,
     )[1]
-    @test !occursin("if:", step) && occursin("ref: $(P.MINIMUM_TMUX)", step)
+    @test !occursin("if:", step) && occursin("version: $(P.MINIMUM_TMUX)", step)
     client = [
         line for line in split(workflow, '\n') if occursin("LIBTMUX_TEST_CLIENT_TMUX", line)
     ]

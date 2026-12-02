@@ -33,6 +33,14 @@ start, so a test that waits on one sets a deadline that allows for it.
 Keep temporary paths short enough for a Unix socket. Fixtures clear inherited
 tmux variables, own a unique socket, and never use the default server.
 
+To install specific tmux versions (`3.0a`-`3.8`, `preview`, or git refs)
+locally for matrix or rejection testing with mise, use
+[libtmux/mise-tmux](https://github.com/libtmux/mise-tmux) (`v0.1.0`):
+
+```console
+$ mise use vfox:libtmux/mise-tmux@3.8
+```
+
 To clear build output and caches, `just clean` removes ignored files and keeps
 `.env`, `just clean-dry` previews that, and `just nuke` also removes untracked
 files after a confirmation. The [justfile](../justfile) holds the three recipes.
@@ -633,15 +641,16 @@ $ gh workflow run julia.yml \
 
 `tmux-ref` takes versions, tags, branches and full 40-character commits from
 [github.com/tmux/tmux](https://github.com/tmux/tmux), separated by commas, and
-needs `scope=custom`. A release in the table is built from its official
-tarball and checked against its pinned digest, and the check asserts the
-release it names. Any other ref is resolved to a commit and built from source,
-and its version is reported, not asserted. The shared
-[build-tmux action](https://github.com/libtmux/.github/tree/main/actions/build-tmux)
-builds each release and ref, and its README says how to run its helper locally.
-`julia` takes a version such as `1.12.4`, or a channel such as `lts`, and
-applies to every scope. With `scope=custom`, `threads` takes `1` or `4` and
-`suite` takes `runtime`, `delivery` or `both`.
+needs `scope=custom`. A release in the table is installed from a verified
+prebuilt archive or pinned source tarball, and the check asserts the release it
+names. Any other ref is resolved to a commit and built from source, and its
+version is reported, not asserted. The
+[libtmux/setup-tmux](https://github.com/libtmux/setup-tmux) action installs and
+caches each release and ref; use
+[libtmux/mise-tmux](https://github.com/libtmux/mise-tmux) to install the same
+versions locally. `julia` takes a version such as `1.12.4`, or a channel such
+as `lts`, and applies to every scope. With `scope=custom`, `threads` takes `1`
+or `4` and `suite` takes `runtime`, `delivery` or `both`.
 
 To look at the runner, add `tmate`. The session opens for the person who
 started the run, who needs an SSH key on their GitHub profile, and it needs

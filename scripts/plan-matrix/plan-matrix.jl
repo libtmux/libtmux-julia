@@ -22,7 +22,7 @@
 module PlanMatrix
 
 # Supported releases, oldest first. The first is the floor and the last the newest.
-# The shared build-tmux action pins and builds each of them.
+# The libtmux/setup-tmux action installs and caches each of them.
 const SUPPORTED_TMUX = ("3.3a", "3.4", "3.5a", "3.6b", "3.7", "3.7a", "3.7b", "3.7c", "3.8")
 # Releases below the supported floor. Their cells assert refusal without effect and
 # stay outside the supported matrix.
