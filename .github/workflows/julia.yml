@@ -163,16 +163,18 @@ jobs:
           arch: x64
       - name: Build the tmux release under test
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: ${{ matrix.tmux }}
+          version: ${{ matrix.tmux }}
           prefix: ${{ runner.temp }}/libtmux-julia-reject/tmux/${{ matrix.tmux }}
+          add-to-path: false
       - name: Build the current client
         id: client
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: 3.3a
+          version: 3.3a
           prefix: ${{ runner.temp }}/libtmux-julia-reject/tmux/3.3a
+          add-to-path: false
       - name: Assert the release is refused without effect
         env:
           LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
@@ -228,15 +230,16 @@ jobs:
           version: ${{ matrix.julia }}
           arch: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x64' }}
           show-versioninfo: true
-      # A release in the table is built from its pinned archive. A tag, branch or
-      # commit outside it is resolved to a commit and built from source, and the
-      # build is kept under that commit, never under the name.
+      # A release in the table is installed from a verified prebuilt archive or
+      # pinned source tarball. A tag, branch or commit outside it is resolved to
+      # a commit and built from source.
       - name: Build tmux
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: ${{ matrix.tmux }}
+          version: ${{ matrix.tmux }}
           prefix: ${{ runner.temp }}/libtmux-julia-tmux/${{ matrix.tmux }}
+          add-to-path: false
       - name: Select the tmux binary
         env:
           BINARY: ${{ steps.tmux.outputs.binary }}
