@@ -556,32 +556,40 @@ end
 # Marks each character of Julia source as :code, :string or :comment without
 # parsing it, so a `Dict(` in a docstring or a note does not count.
 function classify(chars)
-    kind = fill(:code, length(chars))
+    n = length(chars)
+    kind = fill(:code, n)
     index = 1
-    while index <= length(chars)
+    while index <= n
         char = chars[index]
         if char == '#'
-            stop = something(findnext(==('\n'), chars, index), length(chars) + 1)
-            kind[index:(stop-1)] .= :comment
+            stop = something(findnext(==('\n'), chars, index), n + 1)
+            for cursor = index:(stop-1)
+                kind[cursor] = :comment
+            end
             index = stop
-        elseif char == '\'' && index + 2 <= length(chars) && chars[index+2] == '\''
+        elseif char == '\'' && index + 2 <= n && chars[index+2] == '\''
             index += 3
         elseif char == '"'
-            triple = index + 2 <= length(chars) && chars[index+1] == chars[index+2] == '"'
+            triple = index + 2 <= n && chars[index+1] == '"' && chars[index+2] == '"'
             width = triple ? 3 : 1
             cursor = index + width
-            while cursor <= length(chars)
+            while cursor <= n
                 if chars[cursor] == '\\'
                     cursor += 2
-                elseif all(==('"'), chars[cursor:min(end, cursor+width-1)]) &&
-                       cursor + width - 1 <= length(chars)
+                elseif chars[cursor] == '"' && (
+                    !triple ||
+                    (cursor + 2 <= n && chars[cursor+1] == '"' && chars[cursor+2] == '"')
+                )
                     cursor += width
                     break
                 else
                     cursor += 1
                 end
             end
-            kind[index:min(end, cursor-1)] .= :string
+            last_index = min(n, cursor - 1)
+            for position = index:last_index
+                kind[position] = :string
+            end
             index = cursor
         else
             index += 1
@@ -590,14 +598,26 @@ function classify(chars)
     kind
 end
 
+function code_only(source)
+    chars = collect(source)
+    kind = classify(chars)
+    io = IOBuffer()
+    for index in eachindex(chars)
+        kind[index] == :code && write(io, chars[index])
+    end
+    String(take!(io))
+end
+
 # Each `Dict(...)` or `Dict{...}(...)` call as its line, its text without
 # comments, and its text without strings either.
 function dict_literals(source)
+    occursin("Dict", source) || return Tuple{Int,String,String}[]
     chars, found = collect(source), Tuple{Int,String,String}[]
+    n = length(chars)
     kind = classify(chars)
     matching(from, open, close) = begin
         depth, index = 1, from
-        while index <= length(chars) && depth > 0
+        while index <= n && depth > 0
             if kind[index] == :code
                 depth += chars[index] == open
                 depth -= chars[index] == close
@@ -606,9 +626,17 @@ function dict_literals(source)
         end
         index
     end
-    for start = 1:(length(chars)-4)
-        all(==(:code), kind[start:(start+3)]) && String(chars[start:(start+3)]) == "Dict" ||
-            continue
+    line_number = 1
+    for start = 1:(n-4)
+        start > 1 && chars[start-1] == '\n' && (line_number += 1)
+        chars[start] == 'D' || continue
+        chars[start+1] == 'i' &&
+        chars[start+2] == 'c' &&
+        chars[start+3] == 't' &&
+        kind[start] == :code &&
+        kind[start+1] == :code &&
+        kind[start+2] == :code &&
+        kind[start+3] == :code || continue
         start > 1 &&
             (isletter(chars[start-1]) || chars[start-1] in "_.!{}0123456789") &&
             continue
@@ -616,13 +644,16 @@ function dict_literals(source)
         if chars[opening] == '{'
             opening = matching(opening + 1, '{', '}')
         end
-        opening <= length(chars) && chars[opening] == '(' && kind[opening] == :code ||
-            continue
+        opening <= n && chars[opening] == '(' && kind[opening] == :code || continue
         closing = matching(opening + 1, '(', ')') - 1
-        inside = (opening+1):(closing-1)
-        body = String([chars[index] for index in inside if kind[index] != :comment])
-        code = String([chars[index] for index in inside if kind[index] == :code])
-        push!(found, (count(==('\n'), chars[1:start]) + 1, body, code))
+        body_io, code_io = IOBuffer(), IOBuffer()
+        for index = (opening+1):(closing-1)
+            k = kind[index]
+            c = chars[index]
+            k != :comment && write(body_io, c)
+            k == :code && write(code_io, c)
+        end
+        push!(found, (line_number, String(take!(body_io)), String(take!(code_io))))
     end
     found
 end
@@ -633,10 +664,11 @@ carries_sandbox(body, code) =
 
 # A literal keyed by "PATH" is a child environment: a process started with it
 # sees nothing else, so tmux must find TMUX_TMPDIR there.
-bare_environments(source) = [
-    line for (line, body, code) in dict_literals(source) if
-    keyed_path(body) && !carries_sandbox(body, code)
+bare_environments(literals::Vector{Tuple{Int,String,String}}) = [
+    line for
+    (line, body, code) in literals if keyed_path(body) && !carries_sandbox(body, code)
 ]
+bare_environments(source::AbstractString) = bare_environments(dict_literals(source))
 
 # These literals reach a shell script and a Julia process, and start no tmux.
 const NO_TMUX_ENVIRONMENTS =
@@ -696,8 +728,9 @@ end
     for file in files
         relative = relpath(file, root)
         source = read(file, String)
-        bare = bare_environments(source)
-        sites[relative] = count(literal -> keyed_path(literal[2]), dict_literals(source))
+        literals = dict_literals(source)
+        bare = bare_environments(literals)
+        sites[relative] = count(literal -> keyed_path(literal[2]), literals)
         allowed = get(NO_TMUX_ENVIRONMENTS, relative, 0)
         @test length(bare) == allowed
         length(bare) == allowed ||
@@ -721,7 +754,7 @@ end
 
 @testset "every dev entry point that starts a server enters the sandbox" begin
     root = dirname(@__DIR__)
-    entries = String[]
+    entries = Tuple{String,String,String}[]
     directories = [joinpath(root, "dev"), joinpath(root, "benchmark")]
     for package in readdir(joinpath(root, "packages"); join=true)
         push!(directories, joinpath(package, "dev"))
@@ -731,11 +764,14 @@ end
         for name in readdir(directory; join=true)
             endswith(name, ".jl") || continue
             source = read(name, String)
-            code = String(collect(source)[classify(collect(source)) .== :code])
-            occursin(r"\b(with_server|open_server)\(", code) && push!(entries, name)
+            (occursin("with_server(", source) || occursin("open_server(", source)) ||
+                continue
+            code = code_only(source)
+            occursin(r"\b(with_server|open_server)\(", code) &&
+                push!(entries, (name, source, code))
         end
     end
-    relatives = relpath.(entries, root)
+    relatives = [relpath(entry[1], root) for entry in entries]
     for expected in (
         "dev/check-doc-examples.jl",
         "benchmark/startup.jl",
@@ -746,17 +782,15 @@ end
     )
         @test expected in relatives
     end
-    for entry in entries
-        source = read(entry, String)
-        code = String(collect(source)[classify(collect(source)) .== :code])
+    for (_, source, code) in entries
         @test occursin("test-sandbox.jl", source)
         @test occursin("TestSandbox.enter_or_refuse!()", code)
     end
     # The doc-example checker also looks for a leaked socket before it reports.
-    source = read(joinpath(root, "dev", "check-doc-examples.jl"), String)
-    code = String(collect(source)[classify(collect(source)) .== :code])
+    doc_entry =
+        only(filter(e -> relpath(e[1], root) == "dev/check-doc-examples.jl", entries))
     for name in ("run_contextual_snippets", "doc_examples_main")
-        body = match(Regex("(?ms)^function $name\\(.*?^end\$"), code)
+        body = match(Regex("(?ms)^function $name\\(.*?^end\$"), doc_entry[3])
         @test body !== nothing && occursin("check_sandbox_clean()", body.match)
     end
 end
@@ -789,7 +823,7 @@ end
     @test "packages/LibTmuxMCP/test/product.jl" in relpath.(users, root)
     for file in users
         source = sources[file]
-        code = String(collect(source)[classify(collect(source)) .== :code])
+        code = code_only(source)
         @test occursin("test-sandbox.jl", source)
         @test occursin("TestSandbox.enter_or_refuse!()", code)
     end

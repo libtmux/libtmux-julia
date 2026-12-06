@@ -1,10 +1,6 @@
 # Plan which tmux releases and jobs a Julia CI run covers.
 #
-# usage:
-#   julia --project=. scripts/plan-matrix/plan-matrix.jl plan --event EVENT [--ref REF]
-#       [--scope SCOPE] [--tmux-ref REFS] [--julia VERSION] [--threads N]
-#       [--suite SUITE] [--tmate MODE] [--github-output FILE] [--summary FILE]
-#   julia --project=. scripts/plan-matrix/plan-matrix.jl gate
+# Plan which tmux releases and jobs a Julia CI run covers.
 #
 # This module holds the tmux table and decides what a run covers, so the workflow
 # lists no version. Scopes:
@@ -211,43 +207,79 @@ function _make_cell(tmux, julia, threads, suites, release)
     )
 end
 
+const DOCS_WORKFLOW_ONLY = (
+    ".github/workflows/docs.yml",
+    ".github/workflows/docs-preview-cleanup.yml",
+    ".github/social-preview.png",
+)
+
+is_docs_workflow_only(path) =
+    path in DOCS_WORKFLOW_ONLY || startswith(path, ".github/ISSUE_TEMPLATE/")
+
+should_skip_ci(event, scope, changed_files) =
+    hook(:should_skip_ci, _should_skip_ci)(event, scope, changed_files)
+_should_skip_ci(event, scope, changed_files) =
+    event == "pull_request" &&
+    scope == "edges" &&
+    !isempty(changed_files) &&
+    all(is_docs_workflow_only, changed_files)
+
 """
-Plan the cells of the whole table. Every release runs the runtime suite at one
-thread. The delivery suite does not depend on the release, so it runs at the floor,
-at 3.7c and at the newest release, and 3.7c also runs at four threads.
+Plan the runtime cells of the whole table. Every release runs the runtime outer
+suite at one thread, and 3.7c also runs at four threads; tmux-independent unit,
+quality, and delivery checks run once in the `gates` job.
 """
 function full_cells(julia)
     cells = Dict{String,Any}[]
     for tmux in supported()
-        suites = tmux in hook(:DELIVERY_TMUX, DELIVERY_TMUX) ? SUITES : ("runtime",)
-        push!(cells, make_cell(tmux, julia, 1, suites, true))
+        push!(cells, make_cell(tmux, julia, 1, ("runtime",), true))
         tmux == hook(:FOUR_THREAD_TMUX, FOUR_THREAD_TMUX) &&
-            push!(cells, make_cell(tmux, julia, 4, SUITES, true))
+            push!(cells, make_cell(tmux, julia, 4, ("runtime",), true))
     end
     cells
 end
 
 """
-Plan the cells of a push: the oldest and newest release, both with the runtime and
-delivery suites at one thread. The thread axis is part of the stack, which a push
-keeps, so the newest release also runs at four threads.
+Plan the runtime cells of a push: the oldest and newest release at one thread,
+plus the newest release at four threads. Tmux-independent checks run in `gates`.
 """
 edge_cells(julia) = hook(:edge_cells, _edge_cells)(julia)
 function _edge_cells(julia)
-    cells = [make_cell(tmux, julia, 1, SUITES, true) for tmux in edge_versions(supported())]
-    push!(cells, make_cell(newest(), julia, 4, SUITES, true))
+    cells = [
+        make_cell(tmux, julia, 1, ("runtime",), true) for tmux in edge_versions(supported())
+    ]
+    push!(cells, make_cell(newest(), julia, 4, ("runtime",), true))
     cells
 end
 
+"Plan the single tmux-independent gates job at the newest supported tmux."
+gates_cell(julia) = hook(:gates_cell, _gates_cell)(julia)
+function _gates_cell(julia)
+    version = select_julia(julia)
+    Dict{String,Any}(
+        "label" => "Linux-x86_64-julia$version-tmux$(newest())-t1-gates",
+        "os" => "Linux",
+        "runner" => "ubuntu-24.04",
+        "arch" => "x86_64",
+        "julia" => version,
+        "tmux" => newest(),
+        "threads" => 1,
+        "suite" => "gates",
+        "docs_artifact" => "true",
+    )
+end
+
 """
-Upload the documentation artifact from the newest release at one thread. It does not
-depend on the tmux release, so it comes from an edge cell, which every scope of the
-table runs, and is uploaded once.
+Upload the documentation artifact from the newest release at one thread when a
+custom run plans delivery without `gates`.
 """
 mark_docs_artifact(cells) = hook(:mark_docs_artifact, _mark_docs_artifact)(cells)
 function _mark_docs_artifact(cells)
     for cell in cells
-        cell["tmux"] == newest() && cell["threads"] == 1 && (cell["docs_artifact"] = "true")
+        cell["tmux"] == newest() &&
+            cell["threads"] == 1 &&
+            ("delivery" in cell["suites"]) &&
+            (cell["docs_artifact"] = "true")
     end
 end
 
@@ -274,12 +306,12 @@ function _qa_cells(scope="full"; tmux_ref="", julia="", threads="", suite="")
     else
         full_cells(version)
     end
-    mark_docs_artifact(cells)
+    scope == "custom" && mark_docs_artifact(cells)
     cells
 end
 
-"Split runtime work into bounded jobs; an explicit debug session keeps one job."
-function split_cells(cells; debug=false)
+"Split work into bounded jobs; `edges` and `full` run only `outer` in `check` because `gates` covers `unit-quality`."
+function split_cells(cells; debug=false, scope="custom")
     [
         merge(
             cell,
@@ -288,8 +320,13 @@ function split_cells(cells; debug=false)
                 "tier" => tier,
                 "job_label" => "$(cell["label"])-$suite" * (tier == "all" ? "" : "-$tier"),
             ),
-        ) for cell in cells for suite in cell["suites"] for
-        tier in (suite == "runtime" && !debug ? ("unit-quality", "outer") : ("all",))
+        ) for cell in cells for suite in cell["suites"] for tier in (
+            if suite == "runtime" && !debug
+                scope == "custom" ? ("unit-quality", "outer") : ("outer",)
+            else
+                ("all",)
+            end
+        )
     ]
 end
 
@@ -327,7 +364,7 @@ function _assign_tmate(event, mode, jobs, rejected)
     jobs[1]["tmate"] = mode
 end
 
-"Return the jobs, the refusal lanes and the job count for one run."
+"Return the gates job, the matrix jobs, the refusal lanes and the job count for one run."
 function plan(
     event;
     ref="",
@@ -337,42 +374,64 @@ function plan(
     threads="",
     suite="",
     tmate="",
+    changed_files=String[],
 )
     chosen = resolve_scope(event, ref, scope)
     check_scope_inputs(chosen; tmux_ref, threads, suite)
+    if should_skip_ci(event, chosen, changed_files)
+        return Dict{String,Any}(
+            "scope" => chosen,
+            "skip_ci" => true,
+            "gates" => nothing,
+            "cells" => Dict{String,Any}[],
+            "rejected" => Dict{String,Any}[],
+            "expected_jobs" => hook(:FIXED_JOBS, FIXED_JOBS),
+        )
+    end
     jobs = split_cells(
         qa_cells(chosen; tmux_ref, julia, threads, suite);
         debug=tmate ∉ ("", "off"),
+        scope=chosen,
     )
+    gates = chosen in ("edges", "full") ? gates_cell(julia) : nothing
     require_jobs(jobs)
     rejected = rejection_cells(chosen)
     assign_tmate(event, isempty(tmate) ? "off" : tmate, jobs, rejected)
     Dict{String,Any}(
         "scope" => chosen,
+        "skip_ci" => false,
+        "gates" => gates,
         "cells" => jobs,
         "rejected" => rejected,
-        "expected_jobs" => hook(:FIXED_JOBS, FIXED_JOBS) + length(jobs) + length(rejected),
+        "expected_jobs" =>
+            hook(:FIXED_JOBS, FIXED_JOBS) +
+            (gates === nothing ? 0 : 1) +
+            length(jobs) +
+            length(rejected),
     )
 end
 
 """
-Find the jobs that stop the aggregate from passing. The planning job and the checks
-must succeed. The refusal lanes must succeed when the plan scheduled them and be
-skipped when it left them out, so a skipped lane that was planned cannot pass.
+Find the jobs that stop the aggregate from passing. The planning job must succeed.
+`gates`, `check`, and `reject` must succeed when the plan scheduled them and be
+skipped when it left them out, so a skipped job that was planned cannot pass.
 """
 check_needs(needs) = hook(:check_needs, _check_needs)(needs)
 function _check_needs(needs)
     problems = String[]
-    for job in ("matrix", "check")
-        result = get(get(needs, job, Dict()), "result", nothing)
-        result == "success" ||
-            push!(problems, "$job finished $(something(result, "missing")), not success")
-    end
+    matrix_result = get(get(needs, "matrix", Dict()), "result", nothing)
+    matrix_result == "success" || push!(
+        problems,
+        "matrix finished $(something(matrix_result, "missing")), not success",
+    )
     outputs = get(get(needs, "matrix", Dict()), "outputs", Dict())
-    wanted = get(outputs, "run_rejected", nothing) == "true" ? "success" : "skipped"
-    result = get(get(needs, "reject", Dict()), "result", nothing)
-    result == wanted ||
-        push!(problems, "reject finished $(something(result, "missing")), not $wanted")
+    for (job, flag) in
+        (("gates", "run_gates"), ("check", "run_check"), ("reject", "run_rejected"))
+        wanted = get(outputs, flag, nothing) == "true" ? "success" : "skipped"
+        result = get(get(needs, job, Dict()), "result", nothing)
+        result == wanted ||
+            push!(problems, "$job finished $(something(result, "missing")), not $wanted")
+    end
     problems
 end
 
@@ -381,8 +440,13 @@ function needs_from_environment(env=ENV)
     Dict{String,Any}(
         "matrix" => Dict(
             "result" => get(env, "MATRIX_RESULT", ""),
-            "outputs" => Dict("run_rejected" => get(env, "MATRIX_RUN_REJECTED", "")),
+            "outputs" => Dict(
+                "run_gates" => get(env, "RUN_GATES", ""),
+                "run_check" => get(env, "RUN_CHECK", ""),
+                "run_rejected" => get(env, "RUN_REJECTED", ""),
+            ),
         ),
+        "gates" => Dict("result" => get(env, "GATES_RESULT", "")),
         "reject" => Dict("result" => get(env, "REJECT_RESULT", "")),
         "check" => Dict("result" => get(env, "CHECK_RESULT", "")),
     )
@@ -396,6 +460,16 @@ function summary(result)
         "Expected jobs in this workflow: $(result["expected_jobs"])",
         "",
     ]
+    if get(result, "skip_ci", false)
+        push!(lines, "- Skipped heavy CI jobs (docs-workflow-only pull request)")
+    end
+    if result["gates"] !== nothing
+        g = result["gates"]
+        push!(
+            lines,
+            "- Gates: Julia $(g["julia"]) with tmux $(g["tmux"]), 1 thread(s), gates suite",
+        )
+    end
     for each in result["cells"]
         push!(
             lines,
@@ -425,6 +499,8 @@ function json(value; indent::Union{Nothing,Int}=nothing, level::Int=0)
                "\""
     elseif value isa Integer
         return string(value)
+    elseif value === nothing
+        return "null"
     elseif value isa AbstractDict
         isempty(value) && return "{}"
         body = [
@@ -446,7 +522,12 @@ end
 "Flatten a plan into single-line workflow outputs."
 outputs(result) = Dict(
     "scope" => result["scope"],
+    "skip_ci" => get(result, "skip_ci", false) ? "true" : "false",
+    "run_gates" => result["gates"] === nothing ? "false" : "true",
+    "gates_julia" => result["gates"] === nothing ? "" : result["gates"]["julia"],
+    "gates_tmux" => result["gates"] === nothing ? "" : result["gates"]["tmux"],
     "cells" => json(Dict("include" => result["cells"])),
+    "run_check" => isempty(result["cells"]) ? "false" : "true",
     "rejected" => json(Dict("include" => result["rejected"])),
     "run_rejected" => isempty(result["rejected"]) ? "false" : "true",
     "expected_jobs" => string(result["expected_jobs"]),
@@ -476,18 +557,29 @@ workflow_problems(text) = hook(:workflow_problems, _workflow_problems)(text)
 function _workflow_problems(text)
     problems = String[]
     jobs = workflow_jobs(text)
-    for name in ("matrix", "reject", "check", "required", "tag-install")
+    for name in ("matrix", "gates", "reject", "check", "required", "tag-install")
         haskey(jobs, name) || push!(problems, "$name: missing job")
     end
     isempty(problems) || return problems
     need(condition, message) = condition || push!(problems, message)
     has(job, needle) = occursin(needle, jobs[job])
     need(
+        has("gates", "    if: needs.matrix.outputs.run_gates == 'true'\n") &&
+            has("gates", "scripts/plan-matrix/tests/runtests.jl") &&
+            has("gates", "docs/build/api.json"),
+        "gates: it must run when scheduled, test the plan, and upload docs API",
+    )
+    need(
+        has("check", "    if: needs.matrix.outputs.run_check == 'true'\n"),
+        "check: it runs only where the plan schedules it",
+    )
+    need(
         has("check", "matrix: \${{ fromJSON(needs.matrix.outputs.cells) }}"),
         "check: the cells must come from the plan",
     )
     need(
-        has("check", "TIER: \${{ matrix.tier }}") && has("check", "--tier \"\$TIER\""),
+        count("TIER: \${{ matrix.tier }}", jobs["check"]) == 2 &&
+            count("--tier \"\$TIER\"", jobs["check"]) == 2,
         "check: the tier must come from the plan",
     )
     need(
@@ -499,22 +591,26 @@ function _workflow_problems(text)
         "reject: it runs only where the plan schedules it",
     )
     need(
-        !occursin("    if:", split(jobs["check"], "    steps:")[1]),
-        "check: no leg may be skipped",
-    )
-    need(
         has("matrix", "scripts/plan-matrix/plan-matrix.jl plan") &&
-            has("matrix", "scripts/plan-matrix/tests/runtests.jl"),
-        "matrix: it must plan the run and check the plan",
+            has("matrix", "--changed-files-file"),
+        "matrix: it must plan the run from changed files",
     )
     need(
-        has("required", "    needs: [matrix, reject, check]\n") &&
+        has("required", "    needs: [matrix, gates, reject, check]\n") &&
             has("required", "    if: always()\n") &&
             has("required", "MATRIX_RESULT: \${{ needs.matrix.result }}") &&
-            has("required", "scripts/plan-matrix/plan-matrix.jl gate"),
-        "required: it must check the planning job, the lanes and the checks",
+            has("required", "RUN_GATES: \${{ needs.matrix.outputs.run_gates }}") &&
+            has("required", "GATES_RESULT: \${{ needs.gates.result }}") &&
+            has("required", "RUN_CHECK: \${{ needs.matrix.outputs.run_check }}") &&
+            has("required", "CHECK_RESULT: \${{ needs.check.result }}") &&
+            has("required", "RUN_REJECTED: \${{ needs.matrix.outputs.run_rejected }}") &&
+            has("required", "REJECT_RESULT: \${{ needs.reject.result }}"),
+        "required: it must check the planning job, the gates, the lanes and the checks",
     )
-    need(has("tag-install", "    needs: check\n"), "tag-install: it follows the checks")
+    need(
+        has("tag-install", "    needs: [gates, check]\n"),
+        "tag-install: it follows the gates and checks",
+    )
     need(
         has("check", "matrix.docs_artifact == 'true' && matrix.suite == 'delivery'"),
         "check: the documentation artifact comes from the cell the plan marks",
@@ -671,8 +767,14 @@ end
 const USAGE = """
 usage: plan-matrix.jl plan --event EVENT [--ref REF] [--scope SCOPE] [--tmux-ref REFS]
            [--julia VERSION] [--threads N] [--suite SUITE] [--tmate MODE]
-           [--github-output FILE] [--summary FILE]
+           [--changed-files-file FILE] [--github-output FILE] [--summary FILE]
        plan-matrix.jl gate"""
+
+function read_changed_files(path)
+    isempty(path) && return String[]
+    isfile(path) || return String[]
+    filter(!isempty, strip.(readlines(path)))
+end
 
 function main(arguments=ARGS)
     isempty(arguments) && (println(stderr, USAGE); return 2)
@@ -691,6 +793,7 @@ function main(arguments=ARGS)
         "--threads",
         "--suite",
         "--tmate",
+        "--changed-files-file",
         "--github-output",
         "--summary",
     )
@@ -702,6 +805,7 @@ function main(arguments=ARGS)
         rest = rest[3:end]
     end
     haskey(values, "--event") || (println(stderr, USAGE); return 2)
+    changed_files = read_changed_files(get(values, "--changed-files-file", ""))
     result = try
         plan(
             values["--event"];
@@ -712,6 +816,7 @@ function main(arguments=ARGS)
             threads=get(values, "--threads", ""),
             suite=get(values, "--suite", ""),
             tmate=get(values, "--tmate", ""),
+            changed_files,
         )
     catch error
         error isa PlanError || rethrow()

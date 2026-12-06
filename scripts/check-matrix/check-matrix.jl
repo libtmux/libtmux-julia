@@ -1,11 +1,6 @@
 # Prepare isolated Julia tooling, then record offline quality and matrix cells.
 #
-# usage:
-#   julia --project=. scripts/check-matrix/check-matrix.jl prepare STAGE [--julia JULIA] [--threads 1|4]
-#   julia --project=. scripts/check-matrix/check-matrix.jl run STAGE [--julia JULIA] [--tmux TMUX]
-#       [--threads 1|4] [--tier unit|quality|unit-quality|outer|all] [--suite all|runtime|delivery]
-#       [--expected-julia V] [--expected-tmux V] [--expected-os V] [--expected-arch V]
-#   julia --project=. scripts/check-matrix/check-matrix.jl artifacts STAGE
+# Usage is printed by `USAGE` below; see `main` for CLI options.
 #
 # `prepare` resolves the pinned tools and exports immutable consumer packages; it may
 # use the network. `run` records every check offline, each phase in its own tmux
@@ -157,7 +152,7 @@ function checked_stage(path; create=false, root=ROOT)
         # The workflow restores the depot cache into the stage and opens the log
         # directory before preparation, so a stage that holds only those two is still
         # a stage nobody else has used.
-        if !isfile(marker) && !issubset(readdir(stage), ["depot", "logs"])
+        if !isfile(marker) && !issubset(readdir(stage), ["depot", "logs", "consumer-depot"])
             fail("preparation requires an empty stage or an owned matrix stage")
         end
         isfile(marker) || write(marker, string(UUIDs.uuid4()))
@@ -273,7 +268,17 @@ end
 Run one phase: stream the original output to the console and a log, bound the work
 and the cleanup independently, and check the completion receipt a native suite writes.
 """
-function phase(name, argv::Vector{String}; cwd, env, log, budget, completion=false)
+function phase(
+    name,
+    argv::Vector{String};
+    cwd,
+    env,
+    log,
+    budget,
+    completion=false,
+    stream=true,
+    io_lock=nothing,
+)
     start = time()
     mkpath(dirname(log))
     answer = Dict{String,Any}(
@@ -302,8 +307,17 @@ function phase(name, argv::Vector{String}; cwd, env, log, budget, completion=fal
         delete!(child, "LIBTMUX_TEST_COMPLETION")
         delete!(child, "LIBTMUX_TEST_INVOCATION")
     end
-    println("PHASE START $name invocation=$invocation")
-    flush(stdout)
+    emit_line(msg) =
+        if io_lock === nothing
+            println(msg)
+            flush(stdout)
+        else
+            lock(io_lock) do
+                println(msg)
+                flush(stdout)
+            end
+        end
+    emit_line("PHASE START $name invocation=$invocation")
     process = nothing
     copier = nothing
     complete = false
@@ -326,9 +340,11 @@ function phase(name, argv::Vector{String}; cwd, env, log, budget, completion=fal
                 while !eof(output.out)
                     chunk = readavailable(output.out)
                     write(io, chunk)
-                    write(stdout, chunk)
+                    if stream
+                        write(stdout, chunk)
+                        flush(stdout)
+                    end
                     flush(io)
-                    flush(stdout)
                 end
                 true
             catch
@@ -406,10 +422,21 @@ function phase(name, argv::Vector{String}; cwd, env, log, budget, completion=fal
         end
         answer["seconds"] = time() - start
         answer["log"] = log
-        println(
+        if !stream && isfile(log)
+            content = read(log, String)
+            if io_lock === nothing
+                print(content)
+                flush(stdout)
+            else
+                lock(io_lock) do
+                    print(content)
+                    flush(stdout)
+                end
+            end
+        end
+        emit_line(
             "PHASE END $name $(answer["status"]) $(round(answer["seconds"]; digits=3))s",
         )
-        flush(stdout)
     end
     answer
 end
@@ -610,6 +637,78 @@ function seed_stdlib_cache(source_depot, consumer_depot, version, modules)
     records
 end
 
+function copy_tree_clean(
+    source,
+    destination;
+    exclude_names=Set{String}(),
+    exclude_prefixes=(),
+    skip_existing=false,
+)
+    isdir(source) || return 0
+    copied = 0
+    for (directory, directories, names) in walkdir(source)
+        filter!(
+            name -> !(name in exclude_names) && !islink(joinpath(directory, name)),
+            directories,
+        )
+        relative_dir = relpath(directory, source)
+        target_dir = relative_dir == "." ? destination : joinpath(destination, relative_dir)
+        mkpath(target_dir)
+        for name in names
+            any(prefix -> startswith(name, prefix), exclude_prefixes) && continue
+            src = joinpath(directory, name)
+            islink(src) && continue
+            isfile(src) || continue
+            dst = joinpath(target_dir, name)
+            skip_existing && ispath(dst) && continue
+            cp(src, dst; force=true)
+            copied += 1
+        end
+    end
+    copied
+end
+
+const LOCAL_CONSUMER_PACKAGES = Set(["LibTmux", "LibTmuxMCP", "LibTmuxWorkspace"])
+
+"Seed pre-downloaded packages, artifacts, and dependency precompiles into a fresh consumer depot."
+function seed_consumer_depot(cache_depot, consumer_depot, version)
+    isdir(cache_depot) || return 0
+    copied = 0
+    for subdir in ("packages", "artifacts")
+        copied +=
+            copy_tree_clean(joinpath(cache_depot, subdir), joinpath(consumer_depot, subdir))
+    end
+    copied += copy_tree_clean(
+        joinpath(cache_depot, "compiled", version),
+        joinpath(consumer_depot, "compiled", version);
+        exclude_names=LOCAL_CONSUMER_PACKAGES,
+        exclude_prefixes=("jl_",),
+        skip_existing=true,
+    )
+    copied
+end
+
+"Persist downloaded packages, artifacts, and dependency precompiles from a consumer depot."
+function save_consumer_depot(consumer_depot, cache_depot, version)
+    isdir(consumer_depot) || return 0
+    mkpath(cache_depot)
+    copied = 0
+    for subdir in ("packages", "artifacts")
+        dst = joinpath(cache_depot, subdir)
+        rm(dst; recursive=true, force=true)
+        copied += copy_tree_clean(joinpath(consumer_depot, subdir), dst)
+    end
+    compiled_dst = joinpath(cache_depot, "compiled", version)
+    rm(compiled_dst; recursive=true, force=true)
+    copied += copy_tree_clean(
+        joinpath(consumer_depot, "compiled", version),
+        compiled_dst;
+        exclude_names=LOCAL_CONSUMER_PACKAGES,
+        exclude_prefixes=("jl_",),
+    )
+    copied
+end
+
 function stdlib_cache_profile(julia, env)
     program = """println(VERSION)
     println("v", VERSION.major, ".", VERSION.minor)
@@ -637,21 +736,15 @@ end
 Pkg.precompile()
 """
 
-format_warmup_command(julia, threads, project) = [
-    julia,
-    "--startup-file=no",
-    "--threads=$threads",
-    "--project=$project",
-    joinpath(ROOT, "dev/check-quality.jl"),
-    "format",
-]
-
 function runcheck(argv, env; cwd=ROOT)
     success(pipeline(setenv(Cmd(Cmd(argv); dir=cwd), env); stdout=stdout, stderr=stderr)) ||
         fail("command failed: $(join(argv, ' '))")
 end
 
-function prepare(stage_path; julia="julia", threads=1)
+needs_consumer_stage(suite, tier) =
+    suite in ("all", "delivery", "gates") && tier in ("all", "outer")
+
+function prepare(stage_path; julia="julia", threads=1, suite="all", tier="all")
     started_preparation = time()
     stage = checked_stage(stage_path; create=true)
     initial_digest = source_digest()
@@ -686,37 +779,53 @@ function prepare(stage_path; julia="julia", threads=1)
         ],
         env,
     )
-    runcheck(
-        format_warmup_command(julia, threads, project),
-        environment(stage; offline=true),
-    )
-    consumers = joinpath(stage, "consumers-" * replace(string(UUIDs.uuid4()), "-" => ""))
-    started = time()
-    registry_files =
-        seed_registry_cache(joinpath(stage, "depot"), joinpath(consumers, "depot"))
-    registry_seed = Dict("seconds" => time() - started, "files" => registry_files)
-    started = time()
-    profile = stdlib_cache_profile(julia, env)
-    stdlib_files = seed_stdlib_cache(
-        joinpath(stage, "depot"),
-        joinpath(consumers, "depot"),
-        profile["version"],
-        profile["modules"],
-    )
-    stdlib_seed =
-        Dict("seconds" => time() - started, "profile" => profile, "files" => stdlib_files)
-    runcheck(
-        [
-            julia,
-            "--startup-file=no",
-            "--compile=yes",
-            "-O2",
-            joinpath(ROOT, "dev/check-consumers.jl"),
-            "prepare",
-            consumers,
-        ],
-        env,
-    )
+    consumers = ""
+    registry_seed = Dict{String,Any}("seconds" => 0.0, "files" => Any[])
+    stdlib_seed = Dict{String,Any}("seconds" => 0.0, "files" => Any[])
+    if needs_consumer_stage(suite, tier)
+        consumers =
+            joinpath(stage, "consumers-" * replace(string(UUIDs.uuid4()), "-" => ""))
+        started = time()
+        registry_files =
+            seed_registry_cache(joinpath(stage, "depot"), joinpath(consumers, "depot"))
+        registry_seed = Dict("seconds" => time() - started, "files" => registry_files)
+        started = time()
+        profile = stdlib_cache_profile(julia, env)
+        stdlib_files = seed_stdlib_cache(
+            joinpath(stage, "depot"),
+            joinpath(consumers, "depot"),
+            profile["version"],
+            profile["modules"],
+        )
+        stdlib_seed = Dict(
+            "seconds" => time() - started,
+            "profile" => profile,
+            "files" => stdlib_files,
+        )
+        consumer_cache = joinpath(stage, "consumer-depot")
+        seed_consumer_depot(
+            consumer_cache,
+            joinpath(consumers, "depot"),
+            profile["version"],
+        )
+        runcheck(
+            [
+                julia,
+                "--startup-file=no",
+                "--compile=yes",
+                "-O2",
+                joinpath(ROOT, "dev/check-consumers.jl"),
+                "prepare",
+                consumers,
+            ],
+            env,
+        )
+        save_consumer_depot(
+            joinpath(consumers, "depot"),
+            consumer_cache,
+            profile["version"],
+        )
+    end
     initial_digest == source_digest() || fail(
         "source changed during preparation; rerun with stable source (dependency cache retained)",
     )
@@ -727,6 +836,8 @@ function prepare(stage_path; julia="julia", threads=1)
         "seconds" => time() - started_preparation,
         "consumers" => consumers,
         "project" => project,
+        "suite" => suite,
+        "tier" => tier,
         "registry_seed" => registry_seed,
         "stdlib_seed" => stdlib_seed,
         "tool_preferences" => TOML.parse(TOOL_PREFERENCES),
@@ -825,7 +936,13 @@ function selected_commands(commands; tier="all", suite="all")
             tier == "all" ||
             item[4] == tier ||
             (tier == "unit-quality" && item[4] in ("unit", "quality"))
-        ) && (suite == "all" || (item[1] in DELIVERY_PHASES) == (suite == "delivery"))
+        ) && (
+            suite == "all" || (
+                suite == "gates" ?
+                ((item[1] in DELIVERY_PHASES) || item[4] in ("unit", "quality")) :
+                (item[1] in DELIVERY_PHASES) == (suite == "delivery")
+            )
+        )
     ]
 end
 
@@ -838,6 +955,32 @@ end
 
 version_output(argv, env) = strip(read(setenv(Cmd(argv), env), String))
 
+function phase_dependencies(commands)
+    names = Set(item[1] for item in commands)
+    deps = Dict{String,String}()
+    if "docs" in names && "api-export" in names
+        deps["api-export"] = "docs"
+    end
+    if "api-export-check" in names
+        if "api-export" in names
+            deps["api-export-check"] = "api-export"
+        elseif "docs" in names
+            deps["api-export-check"] = "docs"
+        end
+    end
+    deps
+end
+
+const PRIORITY_PHASES = Dict(
+    "docs" => 100,
+    "api-export" => 95,
+    "api-export-check" => 90,
+    "external-launchers" => 85,
+    "readme-commands" => 80,
+    "external-examples" => 75,
+    "core-unit" => 70,
+)
+
 """
 Run the selected phases of a prepared cell offline and record the result. The keyword
 arguments let the tests stand in the work they do not exercise.
@@ -849,12 +992,14 @@ function run_matrix(
     threads=1,
     tier="all",
     suite="all",
+    jobs=1,
     expected=Dict{String,String}(),
     digest=source_digest,
     plan=command_plan,
     run_phase=phase,
     env_for=environment,
 )
+    jobs >= 1 || fail("--jobs must be at least 1")
     enable_subreaper()
     stage = checked_stage(stage_path)
     metadata = TOML.parsefile(joinpath(stage, "prepared.toml"))
@@ -943,62 +1088,195 @@ function run_matrix(
             )
             result["status"] = "RUNNING"
             result["planned_phases"] = [item[1] for item in commands]
+            all_leaked = String[]
+            all_kept = String[]
             try
-                for (name, argv, budget, _) in commands
-                    result["active_phase"] = name
-                    save()
-                    remaining = deadline - time()
-                    if remaining <= 0
-                        merge!(
-                            result,
-                            Dict(
-                                "status" => "TIMEOUT",
-                                "reason" => "hard work limit reached",
-                            ),
+                if jobs == 1 || length(commands) <= 1
+                    for (name, argv, budget, _) in commands
+                        result["active_phase"] = name
+                        save()
+                        remaining = deadline - time()
+                        if remaining <= 0
+                            merge!(
+                                result,
+                                Dict(
+                                    "status" => "TIMEOUT",
+                                    "reason" => "hard work limit reached",
+                                ),
+                            )
+                            break
+                        end
+                        native = any(
+                            argument ->
+                                endswith(argument, "/test/runtests.jl") ||
+                                argument == "test/runtests.jl",
+                            argv,
                         )
-                        break
-                    end
-                    native = any(
-                        argument ->
-                            endswith(argument, "/test/runtests.jl") ||
-                            argument == "test/runtests.jl",
-                        argv,
-                    )
-                    item = run_phase(
-                        name,
-                        argv;
-                        cwd=ROOT,
-                        env,
-                        log=joinpath(logs, "$name.log"),
-                        budget=remaining,
-                        completion=native,
-                    )
-                    item["target_seconds"] = Float64(budget)
-                    item["over_target"] = item["seconds"] > budget
-                    item["skipped"] = skipped_checks(joinpath(logs, "$name.log"))
-                    push!(phases, item)
-                    result["active_phase"] = ""
-                    save()
-                    println("$(item["status"]) $name $(round(item["seconds"]; digits=3))s")
-                    flush(stdout)
-                    for line in item["skipped"]
-                        println("::warning title=Skipped in $name::$line")
+                        item = run_phase(
+                            name,
+                            argv;
+                            cwd=ROOT,
+                            env,
+                            log=joinpath(logs, "$name.log"),
+                            budget=remaining,
+                            completion=native,
+                        )
+                        item["target_seconds"] = Float64(budget)
+                        item["over_target"] = item["seconds"] > budget
+                        item["skipped"] = skipped_checks(joinpath(logs, "$name.log"))
+                        push!(phases, item)
+                        result["active_phase"] = ""
+                        save()
+                        println(
+                            "$(item["status"]) $name $(round(item["seconds"]; digits=3))s",
+                        )
                         flush(stdout)
+                        for line in item["skipped"]
+                            println("::warning title=Skipped in $name::$line")
+                            flush(stdout)
+                        end
+                        if item["status"] in ("TIMEOUT", "INTERRUPTED") ||
+                           !isempty(item["cleanup"]["survivors"])
+                            result["status"] = item["status"]
+                            break
+                        end
                     end
-                    if item["status"] in ("TIMEOUT", "INTERRUPTED") ||
-                       !isempty(item["cleanup"]["survivors"])
-                        result["status"] = item["status"]
-                        break
+                else
+                    deps = phase_dependencies(commands)
+                    ordered = sort(
+                        collect(commands);
+                        by=item -> get(PRIORITY_PHASES, item[1], 0),
+                        rev=true,
+                    )
+                    pending = collect(ordered)
+                    completed_names = Set{String}()
+                    running = Set{String}()
+                    abort_reason = Ref{Union{Nothing,String}}(nothing)
+                    state_lock = ReentrantLock()
+                    io_lock = ReentrantLock()
+                    wake = Threads.Condition(state_lock)
+                    worker_count = min(jobs, length(commands))
+
+                    function next_runnable()
+                        for (index, item) in enumerate(pending)
+                            dep = get(deps, item[1], nothing)
+                            if dep === nothing || (dep in completed_names)
+                                deleteat!(pending, index)
+                                return item
+                            end
+                        end
+                        nothing
+                    end
+
+                    workers = [
+                        Threads.@spawn begin
+                            while true
+                                picked = nothing
+                                remaining = 0.0
+                                lock(state_lock) do
+                                    while true
+                                        abort_reason[] !== nothing && return
+                                        isempty(pending) && return
+                                        picked = next_runnable()
+                                        if picked !== nothing
+                                            remaining = deadline - time()
+                                            if remaining <= 0
+                                                abort_reason[] = "TIMEOUT"
+                                                merge!(
+                                                    result,
+                                                    Dict(
+                                                        "status" => "TIMEOUT",
+                                                        "reason" => "hard work limit reached",
+                                                    ),
+                                                )
+                                                notify(wake; all=true)
+                                                picked = nothing
+                                                return
+                                            end
+                                            push!(running, picked[1])
+                                            result["active_phase"] =
+                                                join(sort!(collect(running)), ",")
+                                            save()
+                                            return
+                                        end
+                                        isempty(running) && return
+                                        wait(wake)
+                                    end
+                                end
+                                picked === nothing && break
+                                name, argv, budget, _ = picked
+                                phase_sandbox =
+                                    make_sandbox(unique([tempdir(), "/tmp"]))
+                                phase_env = copy(env)
+                                phase_env["TMUX_TMPDIR"] = phase_sandbox
+                                native = any(
+                                    argument ->
+                                        endswith(argument, "/test/runtests.jl") ||
+                                        argument == "test/runtests.jl",
+                                    argv,
+                                )
+                                extra =
+                                    run_phase === phase ?
+                                    (; stream=false, io_lock=io_lock) : NamedTuple()
+                                item = run_phase(
+                                    name,
+                                    argv;
+                                    cwd=ROOT,
+                                    env=phase_env,
+                                    log=joinpath(logs, "$name.log"),
+                                    budget=remaining,
+                                    completion=native,
+                                    extra...,
+                                )
+                                p_leaked, p_kept = release_sandbox(phase_sandbox, tmux)
+                                item["target_seconds"] = Float64(budget)
+                                item["over_target"] = item["seconds"] > budget
+                                item["skipped"] =
+                                    skipped_checks(joinpath(logs, "$name.log"))
+                                lock(state_lock) do
+                                    delete!(running, name)
+                                    push!(completed_names, name)
+                                    push!(phases, item)
+                                    append!(all_leaked, p_leaked)
+                                    append!(all_kept, p_kept)
+                                    result["active_phase"] =
+                                        join(sort!(collect(running)), ",")
+                                    save()
+                                    if item["status"] in ("TIMEOUT", "INTERRUPTED") ||
+                                       !isempty(item["cleanup"]["survivors"])
+                                        abort_reason[] = item["status"]
+                                        result["status"] = item["status"]
+                                    end
+                                    notify(wake; all=true)
+                                end
+                                lock(io_lock) do
+                                    println(
+                                        "$(item["status"]) $name $(round(item["seconds"]; digits=3))s",
+                                    )
+                                    for line in item["skipped"]
+                                        println("::warning title=Skipped in $name::$line")
+                                    end
+                                    flush(stdout)
+                                end
+                            end
+                        end for _ = 1:worker_count
+                    ]
+                    for worker in workers
+                        wait(worker)
                     end
                 end
                 report_skipped(result)
                 leaked, kept = release_sandbox(env["TMUX_TMPDIR"], tmux)
-                result["sandbox_leaks"] = leaked
-                result["sandbox_kept"] = kept
-                for relative in leaked
+                append!(all_leaked, leaked)
+                append!(all_kept, kept)
+                unique!(sort!(all_leaked))
+                unique!(sort!(all_kept))
+                result["sandbox_leaks"] = all_leaked
+                result["sandbox_kept"] = all_kept
+                for relative in all_leaked
                     println(
                         "::error title=tmux sandbox::a socket was left at $relative",
-                        relative in kept ?
+                        relative in all_kept ?
                         "; its server still answers and the sandbox was kept" : "",
                     )
                     flush(stdout)
@@ -1009,7 +1287,7 @@ function run_matrix(
                 if result["status"] == "RUNNING"
                     result["status"] =
                         isempty(result["not_run"]) &&
-                        isempty(leaked) &&
+                        isempty(all_leaked) &&
                         !isempty(phases) &&
                         all(p -> p["status"] == "PASS", phases) ? "PASS" : "FAIL"
                 end
@@ -1178,9 +1456,11 @@ end
 
 const USAGE = """
 usage: check-matrix.jl prepare STAGE [--julia JULIA] [--threads 1|4]
+           [--suite all|runtime|delivery|gates] [--tier all|unit|quality|unit-quality|outer]
        check-matrix.jl run STAGE [--julia JULIA] [--tmux TMUX] [--threads 1|4]
-           [--tier unit|quality|unit-quality|outer|all] [--suite all|runtime|delivery]
-           [--expected-julia V] [--expected-tmux V] [--expected-os V] [--expected-arch V]
+           [--tier unit|quality|unit-quality|outer|all] [--suite all|runtime|delivery|gates]
+           [--jobs N] [--expected-julia V] [--expected-tmux V]
+           [--expected-os V] [--expected-arch V]
        check-matrix.jl artifacts STAGE"""
 
 function main(arguments=ARGS)
@@ -1198,17 +1478,19 @@ function main(arguments=ARGS)
         threads = parse(Int, get(options, "--threads", "1"))
         threads in (1, 4) || fail("--threads must be 1 or 4")
         julia = get(options, "--julia", "julia")
+        tier = get(options, "--tier", "all")
+        suite = get(options, "--suite", "all")
+        tier in ("unit", "quality", "unit-quality", "outer", "all") ||
+            fail("--tier must be unit, quality, unit-quality, outer or all")
+        suite in ("all", "gates", PlanMatrix.SUITES...) ||
+            fail("--suite must be all, gates, runtime or delivery")
         if command == "prepare"
-            prepare(stage; julia, threads)
+            prepare(stage; julia, threads, suite, tier)
         elseif command == "artifacts"
             return artifacts(stage)
         else
-            tier = get(options, "--tier", "all")
-            suite = get(options, "--suite", "all")
-            tier in ("unit", "quality", "unit-quality", "outer", "all") ||
-                fail("--tier must be unit, quality, unit-quality, outer or all")
-            suite in ("all", PlanMatrix.SUITES...) ||
-                fail("--suite must be all, runtime or delivery")
+            jobs = parse(Int, get(options, "--jobs", "1"))
+            jobs >= 1 || fail("--jobs must be at least 1")
             expected = Dict(
                 name => get(options, "--expected-$name", "") for
                 name in ("julia", "tmux", "os", "arch")
@@ -1220,6 +1502,7 @@ function main(arguments=ARGS)
                 threads,
                 tier,
                 suite,
+                jobs,
                 expected,
             )
         end

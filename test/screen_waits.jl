@@ -59,11 +59,16 @@ function outcome(f)
     end
 end
 
+function wait_until_pane(server, pane, needle; timeout=5.0)
+    timedwait(() -> occursin(needle, capture_pane(server, pane)), timeout; pollint=0.02) ===
+    :ok || error("pane did not show $(repr(needle)) within $(timeout)s")
+end
+
 @testset "screen waits poll the visible screen on every release" begin
     @testset "text printed after entry matches as output" begin
         screen_server() do server
             pane, feed = feed_pane(server)
-            after(() -> feed("late-needle\n"), 1)
+            after(() -> feed("late-needle\n"), 0.6)
             result = wait_for_text(server, pane, "late-needle"; timeout=10)
             @test result isa ScreenWaitResult
             @test result.source === :output && !result.matched_at_entry
@@ -74,10 +79,10 @@ end
     @testset "text already on screen needs baseline" begin
         screen_server() do server
             pane, _ = feed_pane(server, "already\n")
-            sleep(0.5)
+            wait_until_pane(server, pane, "already")
             result = wait_for_text(server, pane, "already"; baseline=true)
             @test result.source === :baseline && result.matched_at_entry
-            @test outcome(() -> wait_for_text(server, pane, "already"; timeout=0.8)) isa
+            @test outcome(() -> wait_for_text(server, pane, "already"; timeout=0.35)) isa
                   DeadlineExceeded
         end
     end
@@ -86,7 +91,7 @@ end
         screen_server() do server
             line = repeat("a", 77) * "wrapneedle" * repeat("b", 63)
             pane, feed = feed_pane(server)
-            after(() -> feed("$line\n"), 1)
+            after(() -> feed("$line\n"), 0.6)
             result = wait_for_text(server, pane, "wrapneedle"; timeout=10)
             @test result.source === :output && occursin("wrapneedle", result.text)
         end
@@ -95,13 +100,13 @@ end
     @testset "an alternate screen round trip invents no match" begin
         screen_server() do server
             pane, feed = feed_pane(server, "needle\n")
-            sleep(0.5)
+            wait_until_pane(server, pane, "needle")
             steps =
-                [after(() -> feed("\e[?1049h"), 0.5), after(() -> feed("\e[?1049l"), 1.5)]
-            @test outcome(() -> wait_for_text(server, pane, "needle"; timeout=3.5)) isa
+                [after(() -> feed("\e[?1049h"), 0.2), after(() -> feed("\e[?1049l"), 0.6)]
+            @test outcome(() -> wait_for_text(server, pane, "needle"; timeout=1.2)) isa
                   DeadlineExceeded
             foreach(wait, steps)
-            after(() -> feed("needle\n"), 0.5)
+            after(() -> feed("needle\n"), 0.2)
             again = wait_for_text(server, pane, "needle"; timeout=10)
             @test again.source === :output && !again.matched_at_entry
         end
@@ -110,12 +115,16 @@ end
     @testset "an entry read on the alternate screen invents no match" begin
         screen_server() do server
             pane, feed = feed_pane(server, "needle\n\e[?1049h")
-            sleep(0.5)
-            after(() -> feed("\e[?1049l"), 0.5)
-            @test outcome(() -> wait_for_text(server, pane, "needle"; timeout=3)) isa
+            @test timedwait(
+                () -> !occursin("needle", capture_pane(server, pane)),
+                5.0;
+                pollint=0.02,
+            ) === :ok
+            after(() -> feed("\e[?1049l"), 0.2)
+            @test outcome(() -> wait_for_text(server, pane, "needle"; timeout=0.8)) isa
                   DeadlineExceeded
             feed("needle\n")
-            sleep(0.5)
+            wait_until_pane(server, pane, "needle")
             @test wait_for_text(server, pane, "needle"; baseline=true, timeout=5).source ===
                   :baseline
         end
@@ -137,7 +146,7 @@ end
                 "-y",
                 "200",
             )
-            sleep(1.0)
+            wait_until_pane(server, pane, "tail-needle")
             result = wait_for_text(server, pane, "tail-needle"; baseline=true, timeout=10)
             @test result.source === :baseline
             @test ncodeunits(result.text) <= 65536 && result.dropped_bytes > 0
@@ -147,14 +156,14 @@ end
     @testset "text that scrolled off the screen is not seen" begin
         screen_server() do server
             pane, _ = feed_pane(server, "scrolled-needle\n" * join(1:100, "\n") * "\n")
-            sleep(1.0)
+            wait_until_pane(server, pane, "100")
             @test outcome(
                 () -> wait_for_text(
                     server,
                     pane,
                     "scrolled-needle";
                     baseline=true,
-                    timeout=1,
+                    timeout=0.4,
                 ),
             ) isa DeadlineExceeded
         end
@@ -163,8 +172,8 @@ end
     @testset "a killed pane ends the wait with the earlier text" begin
         screen_server() do server
             pane, _ = feed_pane(server, "before-end\n")
-            sleep(0.5)
-            after(() -> kill_pane(server, pane), 0.7)
+            wait_until_pane(server, pane, "before-end")
+            after(() -> kill_pane(server, pane), 0.25)
             started = time()
             ended = outcome(
                 () -> wait_for_text(server, pane, "never"; interval=0.1, timeout=20),
@@ -183,7 +192,7 @@ end
             new_session(server; name="anchor", command=["/bin/cat"])
             run_command(server, "set-option", "-g", "remain-on-exit", "on")
             pane = dead_pane(server, "\n"^30 * "finished\n")
-            sleep(1.0)
+            wait_until_pane(server, pane, "finished")
             ended = outcome(() -> wait_for_text(server, pane, "never"; timeout=10))
             @test ended isa ScreenWaitEnded
             ended isa ScreenWaitEnded && @test ended.reason === :pane_exited
@@ -196,7 +205,7 @@ end
             new_session(server; name="anchor", command=["/bin/cat"])
             run_command(server, "set-option", "-g", "remain-on-exit", "on")
             pane = dead_pane(server, "\n"^30 * "final-needle\n")
-            sleep(1.0)
+            wait_until_pane(server, pane, "final-needle")
             @test occursin("final-needle", capture_pane(server, pane))
             result = wait_for_text(server, pane, "final-needle"; baseline=true)
             @test result.source === :baseline && result.matched_at_entry
@@ -206,8 +215,8 @@ end
     @testset "a killed server ends the wait" begin
         screen_server() do server
             pane, _ = feed_pane(server, "before-end\n")
-            sleep(0.5)
-            after(() -> kill_server(server; confirm=true), 0.7)
+            wait_until_pane(server, pane, "before-end")
+            after(() -> kill_server(server; confirm=true), 0.6)
             ended = outcome(() -> wait_for_text(server, pane, "never"; timeout=20))
             @test ended isa ScreenWaitEnded
             ended isa ScreenWaitEnded && @test ended.reason === :server_exited
@@ -218,6 +227,7 @@ end
         screen_server() do server
             anchor = screen_pane(server, ["sleep", "30"]; name="anchor-held")
             pane, _ = feed_pane(server, "before-end\n")
+            wait_until_pane(server, pane, "before-end")
             release = LibTmux._daemon_version(server, LibTmux._client_environment(ENV))
             mode =
                 LibTmux._version_at_least(release, LibTmux.CONTROL_MINIMUM_TMUX) ?
@@ -230,7 +240,7 @@ end
             )
             try
                 stop!(holder)
-                after(() -> kill_server(server; confirm=true), 0.7)
+                after(() -> kill_server(server; confirm=true), 0.6)
                 started = time()
                 ended = outcome(() -> wait_for_text(server, pane, "never"; timeout=20))
                 @test ended isa ScreenWaitEnded
@@ -277,7 +287,7 @@ end
     @testset "a poisoned release cache still reads through the fence" begin
         screen_server() do server
             pane, _ = feed_pane(server, "fenced\n")
-            sleep(0.5)
+            wait_until_pane(server, pane, "fenced")
             LibTmux._remember_release!(server, "9.9")
             @test wait_for_text(server, pane, "fenced"; baseline=true).source === :baseline
         end
@@ -286,10 +296,9 @@ end
     @testset "cancellation wakes the sleep" begin
         screen_server() do server
             pane = screen_pane(server, ["sleep", "30"])
-            sleep(0.5)
             token = CancellationToken()
             watch_screen(server, pane; interval=10, timeout=60, cancel=token) do screen
-                after(() -> cancel!(token), 1.0)
+                after(() -> cancel!(token), 0.25)
                 started = time()
                 cancelled = outcome(() -> wait_for_text(screen, "never"))
                 @test cancelled isa RequestCancelled
@@ -347,7 +356,7 @@ end
                 "run-shell -b 'echo x >> $counter'",
             )
             @test outcome(
-                () -> wait_for_text(server, pane, "never"; interval=10, timeout=1.5),
+                () -> wait_for_text(server, pane, "never"; interval=10, timeout=0.5),
             ) isa DeadlineExceeded
             # The entry read and the first read of the wait both run before the sleep.
             @test timedwait(
@@ -371,9 +380,16 @@ end
                     "run-shell -b 'echo x >> $directory/hook-$name'",
                 )
             end
-            after(() -> feed("hooked\n"), 1.5)
-            wait_for_text(server, pane, "hooked"; interval=0.5, timeout=10)
-            sleep(1.0)
+            after(() -> feed("hooked\n"), 0.6)
+            wait_for_text(server, pane, "hooked"; interval=0.15, timeout=10)
+            @test timedwait(
+                () ->
+                    isfile("$directory/hook-capture-pane") &&
+                    length(readlines("$directory/hook-capture-pane")) >= 2,
+                2.0;
+                pollint=0.02,
+            ) === :ok
+            sleep(0.1)
             counts = Dict(
                 name => (
                     isfile("$directory/hook-$name") ?
@@ -392,7 +408,6 @@ end
     @testset "the handle takes the entry read before keys are sent" begin
         screen_server() do server
             pane = screen_pane(server, ["cat"])
-            sleep(0.5)
             result = watch_screen(server, pane; timeout=10) do screen
                 send_keys(server, pane, "ready-now", "Enter")
                 wait_for_text(screen, "ready-now")
@@ -414,10 +429,10 @@ end
                 "client-attached",
                 "run-shell -b 'echo x >> $directory/attached'",
             )
-            after(() -> feed("routed\n"), 1.5)
+            after(() -> feed("routed\n"), 0.3)
             result = wait_for_text(server, pane, "routed"; timeout=10)
             @test result.source === :output
-            sleep(1.0)
+            sleep(0.2)
             @test !isfile("$directory/attached")
         end
     end
@@ -433,8 +448,8 @@ end
             writer = open(fifo, "w")
             write(writer, "\n"^30)
             flush(writer)
-            sleep(0.5)
-            after(() -> (write(writer, "last-needle\n"); close(writer)), 0.5)
+            sleep(0.1)
+            after(() -> (write(writer, "last-needle\n"); close(writer)), 0.2)
             result = wait_for_text(server, pane, "last-needle"; timeout=10)
             @test result.source === :output && !result.matched_at_entry
         end
@@ -444,11 +459,10 @@ end
         screen_server() do server
             old, _ = feed_pane(server, "OLDSERVER\n")
             kill_server(server; confirm=true)
-            sleep(0.5)
             new_session(server; name="anchor2", command=["/bin/cat"])
             new, _ = feed_pane(server, "NEWSERVER\n"; name="second")
             @test old.id == new.id && old.server != new.server
-            sleep(0.5)
+            wait_until_pane(server, new, "NEWSERVER")
             @test_throws StaleReference wait_for_text(
                 server,
                 old,
@@ -466,7 +480,7 @@ end
     @testset "every wait in a block counts against the block's entry read" begin
         screen_server() do server
             pane, feed = feed_pane(server)
-            after(() -> feed("again\n"), 1)
+            after(() -> feed("again\n"), 0.6)
             watch_screen(server, pane; timeout=10) do screen
                 first = wait_for_text(screen, "again")
                 second = wait_for_text(screen, "again")

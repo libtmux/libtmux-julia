@@ -58,22 +58,35 @@ concurrency:
 jobs:
   # What a run covers is decided here, from the table in scripts/plan-matrix and
   # the event, so no job below lists a tmux version. A push and a pull request
-  # test the oldest and newest release; a v* tag, and a dispatch that asks, test
-  # the whole table. A bad input fails here, before any runner builds anything.
+  # run tmux-independent checks once in `gates` and test the oldest and newest
+  # release in `check`; a v* tag, and a dispatch that asks, test the whole
+  # table. A bad input fails here, before any runner builds anything.
   matrix:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     outputs:
+      run_gates: ${{ steps.plan.outputs.run_gates }}
+      gates_julia: ${{ steps.plan.outputs.gates_julia }}
+      gates_tmux: ${{ steps.plan.outputs.gates_tmux }}
       cells: ${{ steps.plan.outputs.cells }}
+      run_check: ${{ steps.plan.outputs.run_check }}
       rejected: ${{ steps.plan.outputs.rejected }}
       run_rejected: ${{ steps.plan.outputs.run_rejected }}
+      skip_ci: ${{ steps.plan.outputs.skip_ci }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
           persist-credentials: false
       - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
         with:
           version: '1.13.1'
           arch: x64
+      - name: Collect changed files on pull request
+        run: |
+          : > "$RUNNER_TEMP/changed-files.txt"
+          if [ "${{ github.event_name }}" = "pull_request" ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed-files.txt"
+          fi
       - id: plan
         name: Plan the run
         env:
@@ -96,14 +109,16 @@ jobs:
           --threads "$THREADS"
           --suite "$SUITE"
           --tmate "$TMATE"
+          --changed-files-file "$RUNNER_TEMP/changed-files.txt"
           --github-output "$GITHUB_OUTPUT"
           --summary "$GITHUB_STEP_SUMMARY"
-      - name: Test the plan rules and their deliberate breaks
-        run: julia --startup-file=no --project=. scripts/plan-matrix/tests/runtests.jl
       - name: Prepare the release tag script
+        if: >-
+          github.event_name == 'push' &&
+          github.ref_type == 'tag' &&
+          github.event.deleted == false &&
+          github.repository == 'libtmux/libtmux-julia'
         run: julia --startup-file=no --project=scripts/check-release-tag -e 'using Pkg; Pkg.instantiate()'
-      - name: Test the release tag script
-        run: julia --startup-file=no --project=scripts/check-release-tag scripts/check-release-tag/tests/runtests.jl
       - name: Verify release tag metadata
         if: >-
           github.event_name == 'push' &&
@@ -126,20 +141,144 @@ jobs:
           --ref "$RELEASE_REF"
           --repository "$RELEASE_REPOSITORY"
           --output "$RUNNER_TEMP/libtmux-julia-release-preflight.toml"
+
+  gates:
+    needs: matrix
+    if: needs.matrix.outputs.run_gates == 'true'
+    name: Gates (Julia ${{ needs.matrix.outputs.gates_julia }}, tmux ${{ needs.matrix.outputs.gates_tmux }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TMPDIR: /tmp
+      JULIA_TEST_VERBOSE: 'true'
+      JULIA_CPU_TARGET: generic
+    steps:
+      - name: Choose owned preparation stage
+        run: echo "MATRIX_STAGE=$RUNNER_TEMP/libtmux-julia-matrix" >> "$GITHUB_ENV"
+      - name: Start the work clock
+        run: echo "MATRIX_JOB_DEADLINE=$(( $(date +%s) + 1200 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
+        with:
+          version: ${{ needs.matrix.outputs.gates_julia }}
+          arch: x64
+          show-versioninfo: true
+      - name: Build tmux
+        id: tmux
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          version: ${{ needs.matrix.outputs.gates_tmux }}
+          prefix: ${{ runner.temp }}/libtmux-julia-tmux/${{ needs.matrix.outputs.gates_tmux }}
+          add-to-path: false
+      - name: Select the tmux binary
+        env:
+          BINARY: ${{ steps.tmux.outputs.binary }}
+        run: echo "TMUX_BINARY=$BINARY" >> "$GITHUB_ENV"
+      - name: Restore shared Julia tool depot
+        id: depot-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.MATRIX_STAGE }}/depot
+          key: libtmux-julia-depot-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v3-${{ hashFiles('scripts/check-matrix/check-matrix.jl', 'Project.toml', 'packages/*/Project.toml', 'docs/Project.toml', 'scripts/check-release-tag/Project.toml', 'scripts/bench-startup/Project.toml', 'scripts/bench-mcp-client/Project.toml') }}
+          restore-keys: |
+            libtmux-julia-depot-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v3-
+      - name: Restore shared consumer depot
+        id: consumer-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.MATRIX_STAGE }}/consumer-depot
+          key: libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v3-${{ hashFiles('Project.toml', 'packages/*/Project.toml', 'dev/check-consumers.jl') }}
+          restore-keys: |
+            libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v3-
+      - name: Test the plan rules and their deliberate breaks
+        run: julia --startup-file=no --project=. scripts/plan-matrix/tests/runtests.jl
+      - name: Prepare and test the release tag script
+        env:
+          JULIA_DEPOT_PATH: ${{ env.MATRIX_STAGE }}/depot
+        run: |
+          julia --startup-file=no --project=scripts/check-release-tag -e 'using Pkg; Pkg.instantiate()'
+          julia --startup-file=no --project=scripts/check-release-tag scripts/check-release-tag/tests/runtests.jl
       - name: Test the process helper
         run: julia --startup-file=no scripts/owned-process/tests/runtests.jl
       - name: Test the docs preview cleanup
         run: julia --startup-file=no scripts/docs-preview-cleanup/tests/runtests.jl
-      - name: Prepare the startup driver
-        run: julia --startup-file=no --project=scripts/bench-startup -e 'using Pkg; Pkg.instantiate()'
-      - name: Test the startup driver
-        run: julia --startup-file=no --project=scripts/bench-startup scripts/bench-startup/tests/runtests.jl
-      - name: Prepare the MCP benchmark client
-        run: julia --startup-file=no --project=scripts/bench-mcp-client -e 'using Pkg; Pkg.instantiate()'
-      - name: Test the MCP benchmark client
-        run: julia --startup-file=no --project=scripts/bench-mcp-client scripts/bench-mcp-client/tests/runtests.jl
+      - name: Prepare and test the startup driver
+        env:
+          JULIA_DEPOT_PATH: ${{ env.MATRIX_STAGE }}/depot
+        run: |
+          julia --startup-file=no --project=scripts/bench-startup -e 'using Pkg; Pkg.instantiate()'
+          julia --startup-file=no --project=scripts/bench-startup scripts/bench-startup/tests/runtests.jl
+      - name: Prepare and test the MCP benchmark client
+        env:
+          JULIA_DEPOT_PATH: ${{ env.MATRIX_STAGE }}/depot
+        run: |
+          julia --startup-file=no --project=scripts/bench-mcp-client -e 'using Pkg; Pkg.instantiate()'
+          julia --startup-file=no --project=scripts/bench-mcp-client scripts/bench-mcp-client/tests/runtests.jl
       - name: Test the matrix runner
         run: julia --startup-file=no --project=. scripts/check-matrix/tests/runtests.jl
+      - name: Create the preparation log directory
+        run: mkdir -p "$MATRIX_STAGE/logs"
+      - name: Prepare Julia tools and external consumers
+        shell: bash
+        run: >-
+          julia --startup-file=no --project=. scripts/check-matrix/check-matrix.jl prepare "$MATRIX_STAGE"
+          --threads 1 --suite gates --tier all
+          2>&1 | tee "$MATRIX_STAGE/logs/preparation.log"
+      - name: Save shared Julia tool depot
+        if: >-
+          steps.depot-cache.outputs.cache-hit != 'true' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/master') ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.MATRIX_STAGE }}/depot
+          key: libtmux-julia-depot-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v3-${{ hashFiles('scripts/check-matrix/check-matrix.jl', 'Project.toml', 'packages/*/Project.toml', 'docs/Project.toml', 'scripts/check-release-tag/Project.toml', 'scripts/bench-startup/Project.toml', 'scripts/bench-mcp-client/Project.toml') }}
+      - name: Save shared consumer depot
+        if: >-
+          steps.consumer-cache.outputs.cache-hit != 'true' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/master') ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.MATRIX_STAGE }}/consumer-depot
+          key: libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v3-${{ hashFiles('Project.toml', 'packages/*/Project.toml', 'dev/check-consumers.jl') }}
+      - name: Check prepared gates offline
+        env:
+          EXPECTED_JULIA: ${{ needs.matrix.outputs.gates_julia }}
+          EXPECTED_TMUX: ${{ needs.matrix.outputs.gates_tmux }}
+        run: >-
+          julia --startup-file=no --project=. scripts/check-matrix/check-matrix.jl run "$MATRIX_STAGE"
+          --tmux "$TMUX_BINARY"
+          --threads 1
+          --suite gates
+          --tier all
+          --jobs 3
+          --expected-julia "$EXPECTED_JULIA"
+          --expected-tmux "$EXPECTED_TMUX"
+          --expected-os Linux
+          --expected-arch x86_64
+      - name: Preserve native documentation artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: julia-docs-api
+          path: docs/build/api.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Finalize sanitized evidence
+        if: always()
+        timeout-minutes: 1
+        run: julia --startup-file=no --project=. scripts/check-matrix/check-matrix.jl artifacts "$MATRIX_STAGE"
+      - name: Preserve gates evidence
+        if: always()
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gates
+          if-no-files-found: warn
+          path: ${{ env.MATRIX_STAGE }}/artifacts/
+          retention-days: 7
 
   reject:
     needs: matrix
@@ -153,6 +292,7 @@ jobs:
     env:
       TMPDIR: /tmp
       JULIA_TEST_VERBOSE: 'true'
+      JULIA_CPU_TARGET: generic
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,6 +301,13 @@ jobs:
         with:
           version: '1.13.1'
           arch: x64
+      - name: Restore shared Julia tool depot
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/libtmux-julia-reject/depot
+          key: libtmux-julia-depot-${{ runner.os }}-${{ runner.arch }}-julia1.13.1-${{ env.JULIA_CPU_TARGET }}-v3-${{ hashFiles('scripts/check-matrix/check-matrix.jl', 'Project.toml', 'packages/*/Project.toml', 'docs/Project.toml', 'scripts/check-release-tag/Project.toml', 'scripts/bench-startup/Project.toml', 'scripts/bench-mcp-client/Project.toml') }}
+          restore-keys: |
+            libtmux-julia-depot-${{ runner.os }}-${{ runner.arch }}-julia1.13.1-${{ env.JULIA_CPU_TARGET }}-v3-
       - name: Build the tmux release under test
         id: tmux
         uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
@@ -183,6 +330,8 @@ jobs:
           LIBTMUX_TEST_OLD_TMUX_RELEASES: ${{ matrix.real_old == 'true' && matrix.tmux || '' }}
         run: julia --startup-file=no --project=. --threads=1 test/runtests.jl ${{ matrix.suite }}
       - name: Prepare the package environment
+        env:
+          JULIA_DEPOT_PATH: ${{ runner.temp }}/libtmux-julia-reject/depot
         run: >-
           julia --startup-file=no -e 'using Pkg;
           Pkg.activate(joinpath(ENV["RUNNER_TEMP"], "libtmux-julia-reject", "packages"));
@@ -193,6 +342,7 @@ jobs:
           Pkg.precompile()'
       - name: Assert the workspace CLI refuses the release
         env:
+          JULIA_DEPOT_PATH: ${{ runner.temp }}/libtmux-julia-reject/depot
           LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
           LIBTMUX_TEST_CLIENT_TMUX: ${{ steps.client.outputs.binary }}
           LIBTMUX_TEST_REQUIRE_OLD_DAEMON: '1'
@@ -200,6 +350,7 @@ jobs:
       - name: Assert the MCP server refuses a replaced daemon
         if: matrix.real_old == 'true'
         env:
+          JULIA_DEPOT_PATH: ${{ runner.temp }}/libtmux-julia-reject/depot
           LIBTMUX_TEST_CLIENT_TMUX: ${{ steps.client.outputs.binary }}
           LIBTMUX_TEST_OLD_TMUX_BUILDS: ${{ runner.temp }}/libtmux-julia-reject/tmux
           LIBTMUX_TEST_OLD_TMUX_RELEASES: ${{ matrix.tmux }}
@@ -208,6 +359,7 @@ jobs:
 
   check:
     needs: matrix
+    if: needs.matrix.outputs.run_check == 'true'
     name: ${{ matrix.job_label }}
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -225,6 +377,8 @@ jobs:
       - name: Start the work clock
         run: echo "MATRIX_JOB_DEADLINE=$(( $(date +%s) + 1200 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
         with:
           version: ${{ matrix.julia }}
@@ -244,14 +398,21 @@ jobs:
         env:
           BINARY: ${{ steps.tmux.outputs.binary }}
         run: echo "TMUX_BINARY=$BINARY" >> "$GITHUB_ENV"
-      - name: Cache isolated Julia tool depot
-        uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
+      - name: Restore shared Julia tool depot
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          cache-name: libtmux-julia-matrix-depot-${{ env.JULIA_CPU_TARGET }}-v2
-          depot: ${{ runner.temp }}/libtmux-julia-matrix/depot
-          delete-old-caches: "false"
-        env:
-          JULIA_DEPOT_PATH: ${{ runner.temp }}/libtmux-julia-matrix/depot
+          path: ${{ env.MATRIX_STAGE }}/depot
+          key: libtmux-julia-depot-${{ runner.os }}-${{ runner.arch }}-julia${{ matrix.julia }}-${{ env.JULIA_CPU_TARGET }}-v3-${{ hashFiles('scripts/check-matrix/check-matrix.jl', 'Project.toml', 'packages/*/Project.toml', 'docs/Project.toml', 'scripts/check-release-tag/Project.toml', 'scripts/bench-startup/Project.toml', 'scripts/bench-mcp-client/Project.toml') }}
+          restore-keys: |
+            libtmux-julia-depot-${{ runner.os }}-${{ runner.arch }}-julia${{ matrix.julia }}-${{ env.JULIA_CPU_TARGET }}-v3-
+      - name: Restore shared consumer depot
+        if: matrix.suite != 'runtime'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.MATRIX_STAGE }}/consumer-depot
+          key: libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ matrix.julia }}-${{ env.JULIA_CPU_TARGET }}-v3-${{ hashFiles('Project.toml', 'packages/*/Project.toml', 'dev/check-consumers.jl') }}
+          restore-keys: |
+            libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ matrix.julia }}-${{ env.JULIA_CPU_TARGET }}-v3-
       - name: Create the preparation log directory
         run: mkdir -p "$MATRIX_STAGE/logs"
       # The explicit shell turns on pipefail, so a failed preparation fails the
@@ -260,9 +421,11 @@ jobs:
         shell: bash
         env:
           THREADS: ${{ matrix.threads }}
+          SUITE: ${{ matrix.suite }}
+          TIER: ${{ matrix.tier }}
         run: >-
           julia --startup-file=no --project=. scripts/check-matrix/check-matrix.jl prepare "$MATRIX_STAGE"
-          --threads "$THREADS"
+          --threads "$THREADS" --suite "$SUITE" --tier "$TIER"
           2>&1 | tee "$MATRIX_STAGE/logs/preparation.log"
       # A debugging session is for a dispatch, and the plan gives it to exactly
       # one job. It is limited to the person who started the run, who needs an
@@ -330,32 +493,44 @@ jobs:
   # skips its dependents pass.
   required:
     name: required
-    needs: [matrix, reject, check]
+    needs: [matrix, gates, reject, check]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            scripts
-            Project.toml
-      - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
-        with:
-          version: '1.13.1'
-          arch: x64
       - name: Require every planned job
         env:
           MATRIX_RESULT: ${{ needs.matrix.result }}
-          MATRIX_RUN_REJECTED: ${{ needs.matrix.outputs.run_rejected }}
-          REJECT_RESULT: ${{ needs.reject.result }}
+          RUN_GATES: ${{ needs.matrix.outputs.run_gates }}
+          GATES_RESULT: ${{ needs.gates.result }}
+          RUN_CHECK: ${{ needs.matrix.outputs.run_check }}
           CHECK_RESULT: ${{ needs.check.result }}
-        run: julia --startup-file=no --project=. scripts/plan-matrix/plan-matrix.jl gate
+          RUN_REJECTED: ${{ needs.matrix.outputs.run_rejected }}
+          REJECT_RESULT: ${{ needs.reject.result }}
+        run: |
+          set -euo pipefail
+          ok=true
+          if [[ "$MATRIX_RESULT" != "success" ]]; then
+            echo "gate: matrix finished ${MATRIX_RESULT:-missing}, not success" >&2
+            ok=false
+          fi
+          check_job() {
+            local name="$1" flag="$2" result="$3"
+            local wanted="skipped"
+            if [[ "$flag" == "true" ]]; then wanted="success"; fi
+            if [[ "$result" != "$wanted" ]]; then
+              echo "gate: $name finished ${result:-missing}, not $wanted" >&2
+              ok=false
+            fi
+          }
+          check_job "gates" "$RUN_GATES" "$GATES_RESULT"
+          check_job "check" "$RUN_CHECK" "$CHECK_RESULT"
+          check_job "reject" "$RUN_REJECTED" "$REJECT_RESULT"
+          if [[ "$ok" != "true" ]]; then exit 1; fi
 
   tag-install:
     name: Verify public tag install
-    needs: check
+    needs: [gates, check]
     if: >-
       github.event_name == 'push' &&
       github.ref_type == 'tag' &&

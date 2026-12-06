@@ -21,10 +21,10 @@ refused(match; kwargs...) =
 labels(result) = unique((c["tmux"], c["threads"], c["suite"]) for c in result["cells"])
 versions(jobs) = unique(c["tmux"] for c in jobs)
 
-# The full scope, which a release rests on, pinned cell by cell.
+# The full scope of tmux matrix cells, pinned cell by cell. Tmux-independent
+# unit, quality, and delivery checks run once in `gates`.
 const FULL_SCOPE = [
     ("3.3a", 1, "runtime"),
-    ("3.3a", 1, "delivery"),
     ("3.4", 1, "runtime"),
     ("3.5a", 1, "runtime"),
     ("3.6b", 1, "runtime"),
@@ -32,18 +32,28 @@ const FULL_SCOPE = [
     ("3.7a", 1, "runtime"),
     ("3.7b", 1, "runtime"),
     ("3.7c", 1, "runtime"),
-    ("3.7c", 1, "delivery"),
     ("3.7c", 4, "runtime"),
-    ("3.7c", 4, "delivery"),
     ("3.8", 1, "runtime"),
-    ("3.8", 1, "delivery"),
 ]
 
-needs(; matrix="success", check="success", reject="skipped", planned=false) = Dict(
+needs(;
+    matrix="success",
+    gates="success",
+    check="success",
+    reject="skipped",
+    run_gates=true,
+    run_check=true,
+    planned=false,
+) = Dict(
     "matrix" => Dict(
         "result" => matrix,
-        "outputs" => Dict("run_rejected" => planned ? "true" : "false"),
+        "outputs" => Dict(
+            "run_gates" => run_gates ? "true" : "false",
+            "run_check" => run_check ? "true" : "false",
+            "run_rejected" => planned ? "true" : "false",
+        ),
     ),
+    "gates" => Dict("result" => gates),
     "check" => Dict("result" => check),
     "reject" => Dict("result" => reject),
 )
@@ -66,6 +76,21 @@ const BAD_REFS = [
 workflow_text() = read(P.WORKFLOW, String)
 const BREAKS = [
     (
+        "    if: needs.matrix.outputs.run_gates == 'true'\n",
+        "    if: false\n",
+        "gates: it must run when scheduled",
+    ),
+    (
+        "scripts/plan-matrix/tests/runtests.jl",
+        "true",
+        "gates: it must run when scheduled, test the plan, and upload docs API",
+    ),
+    (
+        "    if: needs.matrix.outputs.run_check == 'true'\n",
+        "    if: always()\n",
+        "check: it runs only where the plan schedules it",
+    ),
+    (
         "matrix: \${{ fromJSON(needs.matrix.outputs.cells) }}",
         "matrix: {tmux: ['3.8']}",
         "the cells must come from the plan",
@@ -80,37 +105,32 @@ const BREAKS = [
     (
         "if: needs.matrix.outputs.run_rejected == 'true'",
         "if: always()",
-        "it runs only where the plan schedules it",
+        "reject: it runs only where the plan schedules it",
     ),
     (
-        "      matrix: \${{ fromJSON(needs.matrix.outputs.cells) }}\n",
-        "      matrix: \${{ fromJSON(needs.matrix.outputs.cells) }}\n    if: true\n",
-        "no leg may be skipped",
+        "--changed-files-file",
+        "--unused-flag",
+        "matrix: it must plan the run from changed files",
     ),
     (
-        "scripts/plan-matrix/tests/runtests.jl",
-        "true",
-        "it must plan the run and check the plan",
-    ),
-    (
-        "    needs: [matrix, reject, check]\n",
+        "    needs: [matrix, gates, reject, check]\n",
         "    needs: [matrix, check]\n",
-        "it must check the planning job, the lanes and the checks",
-    ),
-    (
-        "scripts/plan-matrix/plan-matrix.jl gate",
-        "true",
-        "it must check the planning job, the lanes and the checks",
+        "required: it must check the planning job, the gates, the lanes and the checks",
     ),
     (
         "          MATRIX_RESULT: \${{ needs.matrix.result }}\n",
         "",
-        "it must check the planning job, the lanes and the checks",
+        "required: it must check the planning job, the gates, the lanes and the checks",
     ),
     (
-        "    needs: check\n    if: >-",
+        "          GATES_RESULT: \${{ needs.gates.result }}\n",
+        "",
+        "required: it must check the planning job, the gates, the lanes and the checks",
+    ),
+    (
+        "    needs: [gates, check]\n    if: >-",
         "    needs: matrix\n    if: >-",
-        "it follows the checks",
+        "tag-install: it follows the gates and checks",
     ),
     (
         "matrix.docs_artifact == 'true' && matrix.suite == 'delivery'",
@@ -211,13 +231,11 @@ jobs:
     @testset "a push runs the edges only" begin
         result = P.plan("push"; ref="refs/heads/master")
         @test result["scope"] == "edges"
+        @test result["gates"] !== nothing && result["gates"]["tmux"] == P.NEWEST_TMUX
         @test labels(result) == [
             (P.MINIMUM_TMUX, 1, "runtime"),
-            (P.MINIMUM_TMUX, 1, "delivery"),
             (P.NEWEST_TMUX, 1, "runtime"),
-            (P.NEWEST_TMUX, 1, "delivery"),
             (P.NEWEST_TMUX, 4, "runtime"),
-            (P.NEWEST_TMUX, 4, "delivery"),
         ]
         @test isempty(result["rejected"])
     end
@@ -232,9 +250,39 @@ jobs:
         result = P.plan("pull_request"; ref="refs/pull/1/merge")
         @test result["scope"] == "edges" &&
               versions(result["cells"]) == [P.MINIMUM_TMUX, P.NEWEST_TMUX]
+        @test result["gates"] !== nothing
         @test isempty(result["rejected"])
         @test versions(P.plan("workflow_dispatch"; ref="refs/heads/topic")["cells"]) ==
               [P.MINIMUM_TMUX, P.NEWEST_TMUX]
+    end
+    @testset "docs-workflow-only pull requests skip heavy CI while keeping required green" begin
+        skipped = P.plan(
+            "pull_request";
+            ref="refs/pull/1/merge",
+            changed_files=[".github/workflows/docs.yml"],
+        )
+        @test skipped["skip_ci"] === true
+        @test skipped["gates"] === nothing
+        @test isempty(skipped["cells"]) && isempty(skipped["rejected"])
+        @test skipped["expected_jobs"] == 2
+        outs = P.outputs(skipped)
+        @test outs["run_gates"] == "false" &&
+              outs["run_check"] == "false" &&
+              outs["run_rejected"] == "false" &&
+              outs["skip_ci"] == "true"
+        # Mixed PRs or pushes never skip.
+        mixed = P.plan(
+            "pull_request";
+            ref="refs/pull/1/merge",
+            changed_files=[".github/workflows/docs.yml", "src/LibTmux.jl"],
+        )
+        @test mixed["skip_ci"] === false && !isempty(mixed["cells"])
+        pushed = P.plan(
+            "push";
+            ref="refs/heads/master",
+            changed_files=[".github/workflows/docs.yml"],
+        )
+        @test pushed["skip_ci"] === false && !isempty(pushed["cells"])
     end
     @testset "full runs the whole table" begin
         for result in (
@@ -242,27 +290,31 @@ jobs:
             P.plan("push"; ref="refs/tags/v0.1.1"),
         )
             @test result["scope"] == "full"
+            @test result["gates"] !== nothing && result["gates"]["docs_artifact"] == "true"
             @test labels(result) == FULL_SCOPE
             @test [c["job_label"] for c in result["cells"]] == [
-                "Linux-x86_64-julia1.13.1-tmux$tmux-t$threads-$suite$suffix" for
-                (tmux, threads, suite) in FULL_SCOPE for
-                suffix in (suite == "runtime" ? ("-unit-quality", "-outer") : ("",))
+                "Linux-x86_64-julia1.13.1-tmux$tmux-t$threads-$suite-outer" for
+                (tmux, threads, suite) in FULL_SCOPE
             ]
-            @test length(unique(c["job_label"] for c in result["cells"])) == 24
+            @test length(unique(c["job_label"] for c in result["cells"])) == 10
             @test Set((c["os"], c["runner"], c["arch"]) for c in result["cells"]) ==
                   Set([("Linux", "ubuntu-24.04", "x86_64")])
             @test [c["tmux"] for c in result["rejected"]] == collect(P.REJECTED_TMUX)
         end
         @test P.plan("push"; ref="refs/tags/v0.1.1", scope="edges")["scope"] == "edges"
     end
-    @testset "the documentation artifact comes from one edge job" begin
+    @testset "the documentation artifact comes from gates on edges/full and from custom when requested" begin
         for result in (P.plan("push"), P.plan("workflow_dispatch"; scope="full"))
-            chosen = [c for c in result["cells"] if c["docs_artifact"] == "true"]
-            @test [(c["tmux"], c["threads"]) for c in chosen] == fill((P.NEWEST_TMUX, 1), 3)
-            @test Set(c["suite"] for c in chosen) == Set(["runtime", "delivery"])
-            @test only(c for c in chosen if c["suite"] == "delivery")["tier"] == "all"
+            @test result["gates"]["docs_artifact"] == "true"
+            @test all(c["docs_artifact"] == "false" for c in result["cells"])
         end
-        custom = P.plan("workflow_dispatch"; scope="custom", tmux_ref=P.NEWEST_TMUX)
+        custom = P.plan(
+            "workflow_dispatch";
+            scope="custom",
+            tmux_ref=P.NEWEST_TMUX,
+            suite="delivery",
+        )
+        @test custom["gates"] === nothing
         @test Set(c["docs_artifact"] for c in custom["cells"]) == Set(["true"])
     end
     @testset "a custom run builds the named refs" begin
@@ -396,14 +448,17 @@ jobs:
         )
     end
     @testset "the job count adds up and the matrix is never empty" begin
-        @test P.plan("push")["expected_jobs"] == 11
-        @test P.plan("workflow_dispatch"; scope="full")["expected_jobs"] == 30
+        @test P.plan("push")["expected_jobs"] == 6
+        @test P.plan("workflow_dispatch"; scope="full")["expected_jobs"] == 17
         @test_throws P.PlanError P.require_jobs([])
     end
     @testset "the plan writes one line for each workflow output" begin
         outputs = P.outputs(P.plan("push"))
         @test !occursin('\n', outputs["cells"]) && !occursin('\n', outputs["rejected"])
-        @test outputs["run_rejected"] == "false" && outputs["expected_jobs"] == "11"
+        @test outputs["run_gates"] == "true" &&
+              outputs["run_check"] == "true" &&
+              outputs["run_rejected"] == "false" &&
+              outputs["expected_jobs"] == "6"
         @test P.outputs(P.plan("workflow_dispatch"; scope="full"))["run_rejected"] == "true"
     end
 end
@@ -432,11 +487,18 @@ end
 @testset "the gate passes what the plan scheduled" begin
     @test P.check_needs(needs()) == []
     @test P.check_needs(needs(reject="success", planned=true)) == []
+    @test P.check_needs(
+        needs(gates="skipped", check="skipped", run_gates=false, run_check=false),
+    ) == []
     for broken in (
         needs(matrix="failure"),
         needs(matrix="cancelled"),
+        needs(gates="failure"),
+        needs(gates="skipped"),
+        needs(gates="success", run_gates=false),
         needs(check="failure"),
         needs(check="skipped"),
+        needs(check="success", run_check=false),
     )
         @test !isempty(P.check_needs(broken))
     end
@@ -449,15 +511,57 @@ end
     from_environment = P.needs_from_environment(
         Dict(
             "MATRIX_RESULT" => "success",
-            "MATRIX_RUN_REJECTED" => "true",
-            "REJECT_RESULT" => "success",
+            "RUN_GATES" => "true",
+            "GATES_RESULT" => "success",
+            "RUN_CHECK" => "true",
             "CHECK_RESULT" => "success",
+            "RUN_REJECTED" => "true",
+            "REJECT_RESULT" => "success",
         ),
     )
     @test P.check_needs(from_environment) == []
     @test !isempty(
         P.check_needs(P.needs_from_environment(Dict("MATRIX_RESULT" => "success"))),
     )
+    # Also verify the bash gate script inside julia.yml enforces the exact same matrix contract.
+    required_job = P.workflow_jobs(workflow_text())["required"]
+    body = match(r"(?ms)        run: \|\n((?: {10}[^\n]*\n?)*)", required_job).captures[1]
+    script = replace(body, r"(?m)^ {10}" => "")
+    run_bash_gate(env) =
+        success(pipeline(setenv(`bash -c $script`, env); stdout=devnull, stderr=devnull))
+    ok_env = Dict(
+        "MATRIX_RESULT" => "success",
+        "RUN_GATES" => "true",
+        "GATES_RESULT" => "success",
+        "RUN_CHECK" => "true",
+        "CHECK_RESULT" => "success",
+        "RUN_REJECTED" => "false",
+        "REJECT_RESULT" => "skipped",
+    )
+    @test run_bash_gate(ok_env)
+    @test run_bash_gate(
+        merge(
+            ok_env,
+            Dict(
+                "RUN_GATES" => "false",
+                "GATES_RESULT" => "skipped",
+                "RUN_CHECK" => "false",
+                "CHECK_RESULT" => "skipped",
+            ),
+        ),
+    )
+    @test run_bash_gate(
+        merge(ok_env, Dict("RUN_REJECTED" => "true", "REJECT_RESULT" => "success")),
+    )
+    for bad in (
+        merge(ok_env, Dict("MATRIX_RESULT" => "failure")),
+        merge(ok_env, Dict("GATES_RESULT" => "skipped")),
+        merge(ok_env, Dict("CHECK_RESULT" => "skipped")),
+        merge(ok_env, Dict("REJECT_RESULT" => "success")),
+        merge(ok_env, Dict("RUN_REJECTED" => "true", "REJECT_RESULT" => "skipped")),
+    )
+        @test !run_bash_gate(bad)
+    end
 end
 
 # One deliberate break for each rule: the rule is replaced and the check that guards
@@ -492,7 +596,12 @@ gate_expecting_every_lane_skipped(needs) = P._check_needs(
         Dict(
             "matrix" => merge(
                 needs["matrix"],
-                Dict("outputs" => Dict("run_rejected" => "false")),
+                Dict(
+                    "outputs" => merge(
+                        needs["matrix"]["outputs"],
+                        Dict("run_rejected" => "false"),
+                    ),
+                ),
             ),
         ),
     ),
@@ -504,11 +613,8 @@ gate_accepting_unplanned_runs(needs) =
     push_edges() =
         labels(P.plan("push"; ref="refs/heads/master")) == [
             (P.MINIMUM_TMUX, 1, "runtime"),
-            (P.MINIMUM_TMUX, 1, "delivery"),
             (P.NEWEST_TMUX, 1, "runtime"),
-            (P.NEWEST_TMUX, 1, "delivery"),
             (P.NEWEST_TMUX, 4, "runtime"),
-            (P.NEWEST_TMUX, 4, "delivery"),
         ] && isempty(P.plan("push")["rejected"])
     full() =
         labels(P.plan("workflow_dispatch"; scope="full")) == FULL_SCOPE &&
@@ -521,15 +627,31 @@ gate_accepting_unplanned_runs(needs) =
     pull_request() =
         versions(P.plan("pull_request"; ref="refs/pull/1/merge")["cells"]) ==
         [P.MINIMUM_TMUX, P.NEWEST_TMUX]
+    skip_docs_pr() =
+        P.plan(
+            "pull_request";
+            ref="refs/pull/1/merge",
+            changed_files=[".github/workflows/docs.yml"],
+        )["skip_ci"] === true &&
+        P.plan(
+            "pull_request";
+            ref="refs/pull/1/merge",
+            changed_files=["src/LibTmux.jl"],
+        )["skip_ci"] === false
     dispatch_edges() =
         versions(P.plan("workflow_dispatch"; ref="refs/heads/topic")["cells"]) ==
         [P.MINIMUM_TMUX, P.NEWEST_TMUX]
     scope_wins() = P.plan("push"; ref="refs/tags/x", scope="edges")["scope"] == "edges"
-    docs_one() =
-        [
-            (c["tmux"], c["threads"]) for
-            c in P.plan("push")["cells"] if c["docs_artifact"] == "true"
-        ] == fill((P.NEWEST_TMUX, 1), 3)
+    docs_one() = begin
+        c = P.plan(
+            "workflow_dispatch";
+            scope="custom",
+            tmux_ref="$(P.MINIMUM_TMUX),3.7c,$(P.NEWEST_TMUX)",
+            suite="delivery",
+        )["cells"]
+        [(x["tmux"], x["threads"]) for x in c if x["docs_artifact"] == "true"] == [(P.NEWEST_TMUX, 1)] &&
+            P.plan("push")["gates"]["docs_artifact"] == "true"
+    end
     custom_kinds() =
         Dict(
             c["tmux"] => c["kind"] for
@@ -576,7 +698,7 @@ gate_accepting_unplanned_runs(needs) =
     )
     debug_known() =
         refused("tmate must be one of"; scope="custom", tmux_ref="master", tmate="always")
-    job_count() = P.plan("push")["expected_jobs"] == 11
+    job_count() = P.plan("push")["expected_jobs"] == 6
     never_empty() =
         try
             P.require_jobs([])
@@ -599,6 +721,7 @@ gate_accepting_unplanned_runs(needs) =
         P.check_needs(needs(reject="success", planned=true)) == []
     gate_unplanned() = !isempty(P.check_needs(needs(reject="success")))
     gate_checks() = !isempty(P.check_needs(needs(check="failure")))
+    gate_gates() = !isempty(P.check_needs(needs(gates="failure")))
     gate_planning() = !isempty(P.check_needs(needs(matrix="failure")))
 
     breaks = [
@@ -612,6 +735,11 @@ gate_accepting_unplanned_runs(needs) =
             "a pull request runs the full scope",
             pull_request,
             :resolve_scope => resolving(event="pull_request", ref="refs/tags/x"),
+        ),
+        (
+            "a docs-workflow-only PR is not skipped",
+            skip_docs_pr,
+            :should_skip_ci => (event, scope, files) -> false,
         ),
         (
             "a tag does not run the full scope",
@@ -645,12 +773,6 @@ gate_accepting_unplanned_runs(needs) =
             full,
             :rejection_cells => scope -> Dict{String,Any}[],
         ),
-        (
-            "the delivery suite runs on every release",
-            full,
-            :DELIVERY_TMUX => P.SUPPORTED_TMUX,
-        ),
-        ("3.7c loses its delivery suite", full, :DELIVERY_TMUX => ("3.3a", "3.8")),
         (
             "the four-thread cell moves to the newest release",
             full,
@@ -747,6 +869,7 @@ gate_accepting_unplanned_runs(needs) =
             :check_needs => gate_accepting_unplanned_runs,
         ),
         ("the gate ignores the checks", gate_checks, :check_needs => gate_without("check")),
+        ("the gate ignores gates", gate_gates, :check_needs => gate_without("gates")),
         (
             "the gate ignores the planning job",
             gate_planning,
@@ -773,7 +896,6 @@ end
 @testset "the command line writes the plan and the gate reports" begin
     mktempdir() do directory
         output, summary = joinpath(directory, "output"), joinpath(directory, "summary")
-        buffer = IOBuffer()
         status = redirect_stdout(
             () -> P.main([
                 "plan",
@@ -789,6 +911,7 @@ end
         @test status == 0
         lines = readlines(output)
         @test any(startswith("scope=edges"), lines) &&
+              any(startswith("run_gates=true"), lines) &&
               any(startswith("run_rejected=false"), lines)
         @test occursin("tmux plan: edges", read(summary, String))
         @test redirect_stderr(() -> P.main(["plan", "--event", "schedule"]), devnull) == 1
@@ -796,17 +919,23 @@ end
     end
     withenv(
         "MATRIX_RESULT" => "success",
-        "MATRIX_RUN_REJECTED" => "false",
-        "REJECT_RESULT" => "skipped",
+        "RUN_GATES" => "true",
+        "GATES_RESULT" => "success",
+        "RUN_CHECK" => "true",
         "CHECK_RESULT" => "success",
+        "RUN_REJECTED" => "false",
+        "REJECT_RESULT" => "skipped",
     ) do
         @test P.main(["gate"]) == 0
     end
     withenv(
         "MATRIX_RESULT" => "success",
-        "MATRIX_RUN_REJECTED" => "true",
-        "REJECT_RESULT" => "skipped",
+        "RUN_GATES" => "true",
+        "GATES_RESULT" => "success",
+        "RUN_CHECK" => "true",
         "CHECK_RESULT" => "success",
+        "RUN_REJECTED" => "true",
+        "REJECT_RESULT" => "skipped",
     ) do
         @test redirect_stderr(() -> P.main(["gate"]), devnull) == 1
     end
