@@ -418,6 +418,7 @@ end
             (joinpath(consumer, "packages", "JSON"), "pkg"),
             (joinpath(consumer, "artifacts", "abc"), "art"),
             (joinpath(consumer, "compiled", version, "JSON"), "ok"),
+            (joinpath(consumer, "compiled", version, "MbedTLS_jll"), "jll"),
             (joinpath(consumer, "compiled", version, "LibTmux"), "local"),
             (joinpath(consumer, "compiled", version, "LibTmuxMCP"), "local"),
             (joinpath(consumer, "compiled", version, "LibTmuxWorkspace"), "local"),
@@ -428,6 +429,7 @@ end
         write(joinpath(consumer, "compiled", version, "jl_temp"), "tmp")
         saved = M.save_consumer_depot(consumer, cached, version)
         @test saved == 3
+        @test !ispath(joinpath(cached, "compiled", version, "MbedTLS_jll"))
         @test !ispath(joinpath(cached, "compiled", version, "LibTmux"))
         @test !ispath(joinpath(cached, "compiled", version, "LibTmuxMCP"))
         @test !ispath(joinpath(cached, "compiled", version, "LibTmuxWorkspace"))

@@ -645,13 +645,17 @@ function copy_tree_clean(
     destination;
     exclude_names=Set{String}(),
     exclude_prefixes=(),
+    exclude_suffixes=(),
     skip_existing=false,
 )
     isdir(source) || return 0
     copied = 0
     for (directory, directories, names) in walkdir(source)
         filter!(
-            name -> !(name in exclude_names) && !islink(joinpath(directory, name)),
+            name ->
+                !(name in exclude_names) &&
+                !any(suffix -> endswith(name, suffix), exclude_suffixes) &&
+                !islink(joinpath(directory, name)),
             directories,
         )
         relative_dir = relpath(directory, source)
@@ -686,6 +690,7 @@ function seed_consumer_depot(cache_depot, consumer_depot, version)
         joinpath(consumer_depot, "compiled", version);
         exclude_names=LOCAL_CONSUMER_PACKAGES,
         exclude_prefixes=("jl_",),
+        exclude_suffixes=("_jll",),
         skip_existing=true,
     )
     copied
@@ -708,6 +713,7 @@ function save_consumer_depot(consumer_depot, cache_depot, version)
         compiled_dst;
         exclude_names=LOCAL_CONSUMER_PACKAGES,
         exclude_prefixes=("jl_",),
+        exclude_suffixes=("_jll",),
     )
     copied
 end
@@ -786,8 +792,8 @@ function prepare(stage_path; julia="julia", threads=1, suite="all", tier="all")
     registry_seed = Dict{String,Any}("seconds" => 0.0, "files" => Any[])
     stdlib_seed = Dict{String,Any}("seconds" => 0.0, "files" => Any[])
     if needs_consumer_stage(suite, tier)
-        consumers =
-            joinpath(stage, "consumers-" * replace(string(UUIDs.uuid4()), "-" => ""))
+        consumers = joinpath(stage, "consumers")
+        rm(consumers; recursive=true, force=true)
         started = time()
         registry_files =
             seed_registry_cache(joinpath(stage, "depot"), joinpath(consumers, "depot"))
