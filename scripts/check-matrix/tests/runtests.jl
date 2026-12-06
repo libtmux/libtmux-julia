@@ -556,6 +556,35 @@ end
         @test findfirst(==("api-export"), seen_order) <
               findfirst(==("api-export-check"), seen_order)
 
+        # Parallel real subprocesses do not reap active sibling phases.
+        real_parallel_plan = [
+            (
+                "fast-child",
+                [Base.julia_cmd()[1], "--startup-file=no", "-e", "sleep(0.05)"],
+                30.0,
+                "unit",
+            ),
+            (
+                "slow-child",
+                [Base.julia_cmd()[1], "--startup-file=no", "-e", "sleep(0.6)"],
+                30.0,
+                "unit",
+            ),
+        ]
+        @test run_with(
+            real_parallel_plan,
+            M.phase;
+            suite="all",
+            jobs=2,
+            julia=Base.julia_cmd()[1],
+        ) == 0
+        real_parallel_rec =
+            only(filter(r -> haskey(r, "orphan_cleanup"), results("results-all-t1-")))
+        @test real_parallel_rec["status"] == "PASS"
+        @test all(p -> p["status"] == "PASS", real_parallel_rec["phases"])
+        @test isempty(real_parallel_rec["orphan_cleanup"]["killed"]) &&
+              isempty(real_parallel_rec["orphan_cleanup"]["survivors"])
+
         # A socket a phase leaves in the sandbox fails the cell, whatever the phase says.
         leaking(name, argv; env, kwargs...) = begin
             socket = joinpath(env["TMUX_TMPDIR"], "tmux-1000", "default")

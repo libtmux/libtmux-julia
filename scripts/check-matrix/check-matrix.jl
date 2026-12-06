@@ -278,6 +278,7 @@ function phase(
     completion=false,
     stream=true,
     io_lock=nothing,
+    reap_orphans=true,
 )
     start = time()
     mkpath(dirname(log))
@@ -399,8 +400,10 @@ function phase(
             complete = fetch(copier) === true
             answer["log_complete"] = complete
         end
-        answer["cleanup"] = retire_orphans()
-        cleanup = answer["cleanup"]
+        cleanup =
+            reap_orphans ? retire_orphans() :
+            Dict{String,Any}("killed" => Int[], "survivors" => Int[])
+        answer["cleanup"] = cleanup
         if isempty(cleanup["survivors"]) && get(answer, "direct_child_reaped", true)
             rm(temporary; recursive=true, force=true)
             cleanup["temporary_directory_removed"] = true
@@ -1217,7 +1220,7 @@ function run_matrix(
                                 )
                                 extra =
                                     run_phase === phase ?
-                                    (; stream=false, io_lock=io_lock) : NamedTuple()
+                                    (; stream=false, io_lock=io_lock, reap_orphans=false) : NamedTuple()
                                 item = run_phase(
                                     name,
                                     argv;
@@ -1263,6 +1266,13 @@ function run_matrix(
                     ]
                     for worker in workers
                         wait(worker)
+                    end
+                    orphan_cleanup = retire_orphans()
+                    result["orphan_cleanup"] = orphan_cleanup
+                    if !isempty(orphan_cleanup["killed"]) ||
+                       !isempty(orphan_cleanup["survivors"])
+                        result["status"] = "FAIL"
+                        result["reason"] = "parallel phases left orphaned descendants"
                     end
                 end
                 report_skipped(result)
