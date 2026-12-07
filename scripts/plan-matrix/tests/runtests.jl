@@ -186,8 +186,8 @@ const BREAKS = [
         "pass an input to a script through env",
     ),
     (
-        "          ref: \${{ matrix.tmux }}\n          prefix: \${{ runner.temp }}/libtmux-julia-tmux",
-        "          ref: '3.8'\n          prefix: \${{ runner.temp }}/libtmux-julia-tmux",
+        "          version: \${{ matrix.tmux }}\n          prefix: \${{ runner.temp }}/libtmux-julia-tmux",
+        "          version: '3.8'\n          prefix: \${{ runner.temp }}/libtmux-julia-tmux",
         "belongs in the table, not the workflow",
     ),
 ]

@@ -29,8 +29,9 @@ $ julia \
     --threads 4
 ```
 
-`scripts/plan-matrix` decides which cells exist, and the shared `build-tmux` action
-builds the tmux each cell tests. The tests check preparation, the cache copies,
+`scripts/plan-matrix` decides which cells exist, and the
+[libtmux/setup-tmux](https://github.com/libtmux/setup-tmux) action installs the
+tmux each cell tests. The tests check preparation, the cache copies,
 the phase runner's bounds and audits, the sandbox, the cell plan and the evidence
 sanitizer. They start no tmux and need only the standard library:
 
