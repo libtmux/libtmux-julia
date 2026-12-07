@@ -426,9 +426,15 @@ end
             mkpath(root)
             write(joinpath(root, "data.ji"), contents)
         end
+        lib_dir = joinpath(consumer, "artifacts", "abc", "lib")
+        mkpath(lib_dir)
+        write(joinpath(lib_dir, "libfoo.so.1"), "libfoo")
+        symlink("libfoo.so.1", joinpath(lib_dir, "libfoo.so"))
+        symlink("../../../outside", joinpath(consumer, "artifacts", "abc", "escape.so"))
+        symlink("/etc/hosts", joinpath(consumer, "artifacts", "abc", "abs.so"))
         write(joinpath(consumer, "compiled", version, "jl_temp"), "tmp")
         saved = M.save_consumer_depot(consumer, cached, version)
-        @test saved == 3
+        @test saved == 5
         @test !ispath(joinpath(cached, "compiled", version, "MbedTLS_jll"))
         @test !ispath(joinpath(cached, "compiled", version, "LibTmux"))
         @test !ispath(joinpath(cached, "compiled", version, "LibTmuxMCP"))
@@ -439,11 +445,20 @@ end
         mkpath(joinpath(seeded, "compiled", version, "JSON"))
         write(joinpath(seeded, "compiled", version, "JSON", "data.ji"), "existing")
         restored = M.seed_consumer_depot(cached, seeded, version)
-        @test restored == 2
+        @test restored == 4
         @test read(joinpath(seeded, "compiled", version, "JSON", "data.ji"), String) ==
               "existing"
         @test isfile(joinpath(seeded, "packages", "JSON", "data.ji"))
         @test isfile(joinpath(seeded, "artifacts", "abc", "data.ji"))
+        @test islink(joinpath(seeded, "artifacts", "abc", "lib", "libfoo.so"))
+        @test readlink(joinpath(seeded, "artifacts", "abc", "lib", "libfoo.so")) ==
+              "libfoo.so.1"
+        @test read(joinpath(seeded, "artifacts", "abc", "lib", "libfoo.so"), String) ==
+              "libfoo"
+        @test !ispath(joinpath(seeded, "artifacts", "abc", "escape.so")) &&
+              !islink(joinpath(seeded, "artifacts", "abc", "escape.so"))
+        @test !ispath(joinpath(seeded, "artifacts", "abc", "abs.so")) &&
+              !islink(joinpath(seeded, "artifacts", "abc", "abs.so"))
     end
 end
 

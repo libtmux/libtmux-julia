@@ -189,9 +189,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.MATRIX_STAGE }}/consumer-depot
-          key: libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v4-${{ hashFiles('Project.toml', 'packages/*/Project.toml', 'dev/check-consumers.jl') }}
+          key: libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v5-${{ hashFiles('scripts/check-matrix/check-matrix.jl', 'Project.toml', 'packages/*/Project.toml', 'dev/check-consumers.jl') }}
           restore-keys: |
-            libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v4-
+            libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v5-
       - name: Test the plan rules and their deliberate breaks
         run: julia --startup-file=no --project=. scripts/plan-matrix/tests/runtests.jl
       - name: Prepare and test the release tag script
@@ -243,7 +243,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.MATRIX_STAGE }}/consumer-depot
-          key: libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v4-${{ hashFiles('Project.toml', 'packages/*/Project.toml', 'dev/check-consumers.jl') }}
+          key: libtmux-julia-consumer-${{ runner.os }}-${{ runner.arch }}-julia${{ needs.matrix.outputs.gates_julia }}-${{ env.JULIA_CPU_TARGET }}-v5-${{ hashFiles('scripts/check-matrix/check-matrix.jl', 'Project.toml', 'packages/*/Project.toml', 'dev/check-consumers.jl') }}
       - name: Check prepared gates offline
         env:
           EXPECTED_JULIA: ${{ needs.matrix.outputs.gates_julia }}

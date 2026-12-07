@@ -640,6 +640,14 @@ function seed_stdlib_cache(source_depot, consumer_depot, version, modules)
     records
 end
 
+function is_safe_relative_link(root, directory, target)
+    !isempty(target) && !isabspath(target) || return false
+    clean_root = normpath(abspath(root))
+    resolved = normpath(joinpath(abspath(directory), target))
+    sep = Base.Filesystem.path_separator
+    resolved == clean_root || startswith(resolved, clean_root * sep)
+end
+
 function copy_tree_clean(
     source,
     destination;
@@ -647,10 +655,32 @@ function copy_tree_clean(
     exclude_prefixes=(),
     exclude_suffixes=(),
     skip_existing=false,
+    allow_relative_links=false,
 )
     isdir(source) || return 0
     copied = 0
     for (directory, directories, names) in walkdir(source)
+        relative_dir = relpath(directory, source)
+        target_dir = relative_dir == "." ? destination : joinpath(destination, relative_dir)
+        mkpath(target_dir)
+        if allow_relative_links
+            for name in directories
+                (
+                    name in exclude_names ||
+                    any(suffix -> endswith(name, suffix), exclude_suffixes) ||
+                    any(prefix -> startswith(name, prefix), exclude_prefixes)
+                ) && continue
+                src = joinpath(directory, name)
+                islink(src) || continue
+                target = readlink(src)
+                is_safe_relative_link(source, directory, target) || continue
+                dst = joinpath(target_dir, name)
+                skip_existing && (ispath(dst) || islink(dst)) && continue
+                rm(dst; recursive=true, force=true)
+                symlink(target, dst)
+                copied += 1
+            end
+        end
         filter!(
             name ->
                 !(name in exclude_names) &&
@@ -658,16 +688,22 @@ function copy_tree_clean(
                 !islink(joinpath(directory, name)),
             directories,
         )
-        relative_dir = relpath(directory, source)
-        target_dir = relative_dir == "." ? destination : joinpath(destination, relative_dir)
-        mkpath(target_dir)
         for name in names
             any(prefix -> startswith(name, prefix), exclude_prefixes) && continue
             src = joinpath(directory, name)
-            islink(src) && continue
-            isfile(src) || continue
             dst = joinpath(target_dir, name)
-            skip_existing && ispath(dst) && continue
+            if islink(src)
+                allow_relative_links || continue
+                target = readlink(src)
+                is_safe_relative_link(source, directory, target) || continue
+                skip_existing && (ispath(dst) || islink(dst)) && continue
+                rm(dst; recursive=true, force=true)
+                symlink(target, dst)
+                copied += 1
+                continue
+            end
+            isfile(src) || continue
+            skip_existing && (ispath(dst) || islink(dst)) && continue
             cp(src, dst; force=true)
             copied += 1
         end
@@ -682,8 +718,11 @@ function seed_consumer_depot(cache_depot, consumer_depot, version)
     isdir(cache_depot) || return 0
     copied = 0
     for subdir in ("packages", "artifacts")
-        copied +=
-            copy_tree_clean(joinpath(cache_depot, subdir), joinpath(consumer_depot, subdir))
+        copied += copy_tree_clean(
+            joinpath(cache_depot, subdir),
+            joinpath(consumer_depot, subdir);
+            allow_relative_links=true,
+        )
     end
     copied += copy_tree_clean(
         joinpath(cache_depot, "compiled", version),
@@ -704,7 +743,11 @@ function save_consumer_depot(consumer_depot, cache_depot, version)
     for subdir in ("packages", "artifacts")
         dst = joinpath(cache_depot, subdir)
         rm(dst; recursive=true, force=true)
-        copied += copy_tree_clean(joinpath(consumer_depot, subdir), dst)
+        copied += copy_tree_clean(
+            joinpath(consumer_depot, subdir),
+            dst;
+            allow_relative_links=true,
+        )
     end
     compiled_dst = joinpath(cache_depot, "compiled", version)
     rm(compiled_dst; recursive=true, force=true)
