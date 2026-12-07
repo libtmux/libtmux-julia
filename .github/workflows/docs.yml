@@ -82,10 +82,12 @@ jobs:
 
   # The shared identity uses github.sha, the tested PR merge commit. Only
   # same-repository PRs publish; fork PRs run the build without publishing.
+  # Keep both workflow pins on the IAM-allowlisted revision until companion
+  # libtmux/docs#421 (4d5c71c8c93156d66d9aa57abb8f427a91a2bf6d) is allowlisted.
   build:
     needs: changes
     if: needs.changes.outputs.run == 'true'
-    uses: libtmux/docs/.github/workflows/port-docs.yml@4d5c71c8c93156d66d9aa57abb8f427a91a2bf6d
+    uses: libtmux/docs/.github/workflows/port-docs.yml@6e47aa143726238d3e276161e012073c5d1b08ed
     with:
       port: julia
       tag-prefix: ''
@@ -101,15 +103,15 @@ jobs:
     needs: build
     if: needs.build.outputs.should-publish == 'true'
     concurrency:
-      group: docs-deploy-${{ github.repository }}-${{ matrix.version }}
-      cancel-in-progress: false
+      group: docs-deploy-${{ github.repository }}-${{ matrix.kind == 'pr' && matrix.version || 'published' }}
+      queue: max
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@4d5c71c8c93156d66d9aa57abb8f427a91a2bf6d
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@6e47aa143726238d3e276161e012073c5d1b08ed
     with:
       # Unprefixed by locale: reusable-deploy prepends <locale>/ itself when
       # `port` is set, so this becomes en/julia/<version>.
