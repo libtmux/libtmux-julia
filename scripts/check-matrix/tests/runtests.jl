@@ -106,6 +106,7 @@ julia(code, arguments...) = [
             @test fails(() -> M.checked_stage(joinpath(base, "unprepared")), "not prepared")
             restored = joinpath(base, "restored")
             mkpath(joinpath(restored, "depot"))
+            mkpath(joinpath(restored, "consumer-depot"))
             mkpath(joinpath(restored, "logs"))
             @test M.checked_stage(restored; create=true) == restored
             occupied = joinpath(base, "occupied")
@@ -194,18 +195,15 @@ end
             ("3.8", 1),
         )
     ]
-    @test all(
-        c["suites"] ==
-        (c["tmux"] in ("3.3a", "3.7c", "3.8") ? collect(P.SUITES) : ["runtime"]) for
-        c in cells
-    )
+    @test all(c["suites"] == ["runtime"] for c in cells)
     jobs = [(c["label"], suite) for c in cells for suite in c["suites"]]
     @test length(jobs) == length(unique(jobs)) &&
           length(unique(c["label"] for c in cells)) == length(cells)
     @test all(c["status"] == "NOT RUN" for c in cells)
     @test Set(c["tmux"] for c in P.qa_cells("edges")) ==
           Set([P.MINIMUM_TMUX, P.NEWEST_TMUX])
-    @test [c["tmux"] for c in cells if c["docs_artifact"] == "true"] == [P.NEWEST_TMUX]
+    @test all(c["docs_artifact"] == "false" for c in cells)
+    @test P.gates_cell("")["docs_artifact"] == "true"
     for name in ("docs/src/compatibility.md", ".github/CONTRIBUTING.md")
         text = read(joinpath(M.ROOT, name), String)
         unnamed = [
@@ -337,20 +335,17 @@ end
     @test length(names) == length(unique(names))
     budgets = Dict(item[1] => item[3] for item in commands)
     @test budgets["format"] == 30
-    @test M.format_warmup_command("julia", 1, "/project") == [
-        "julia",
-        "--startup-file=no",
-        "--threads=1",
-        "--project=/project",
-        joinpath(M.ROOT, "dev/check-quality.jl"),
-        "format",
-    ]
     partitions = String[]
     for suite in P.SUITES
         append!(partitions, [item[1] for item in M.selected_commands(commands; suite)])
     end
     @test length(partitions) == length(unique(partitions)) == length(names) &&
           Set(partitions) == Set(names)
+    gates_names = [item[1] for item in M.selected_commands(commands; suite="gates")]
+    runtime_outer_names =
+        [item[1] for item in M.selected_commands(commands; suite="runtime", tier="outer")]
+    @test isempty(intersect(Set(gates_names), Set(runtime_outer_names)))
+    @test Set(vcat(gates_names, runtime_outer_names)) == Set(names)
     @test [
         item[1] for
         item in M.selected_commands(commands; suite="runtime", tier="unit-quality")
@@ -368,6 +363,11 @@ end
         "readme-links",
     ]
     for result in (P.plan("push"), P.plan("workflow_dispatch"; scope="full"))
+        gates = result["gates"]
+        @test gates !== nothing && gates["suite"] == "gates"
+        @test Set(
+            item[1] for item in M.selected_commands(commands; suite=gates["suite"])
+        ) == Set(gates_names)
         @test allunique(cell["job_label"] for cell in result["cells"])
         for (tmux, threads) in
             unique((cell["tmux"], cell["threads"]) for cell in result["cells"])
@@ -375,8 +375,8 @@ end
                 cell for cell in result["cells"] if
                 cell["tmux"] == tmux && cell["threads"] == threads
             ]
-            runtime = filter(cell -> cell["suite"] == "runtime", jobs)
-            @test [get(cell, "tier", "all") for cell in runtime] == ["unit-quality", "outer"]
+            @test all(cell -> cell["suite"] == "runtime", jobs)
+            @test [get(cell, "tier", "all") for cell in jobs] == ["outer"]
             covered = [
                 item[1] for cell in jobs for item in M.selected_commands(
                     commands;
@@ -384,13 +384,18 @@ end
                     tier=get(cell, "tier", "all"),
                 )
             ]
-            expected =
-                tmux in ("3.3a", "3.7c", "3.8") ? names :
-                [item[1] for item in M.selected_commands(commands; suite="runtime")]
-            @test length(covered) == length(unique(covered)) == length(expected) &&
-                  Set(covered) == Set(expected)
+            @test length(covered) ==
+                  length(unique(covered)) ==
+                  length(runtime_outer_names) && Set(covered) == Set(runtime_outer_names)
         end
     end
+    @test !M.needs_consumer_stage("runtime", "outer")
+    @test !M.needs_consumer_stage("runtime", "unit-quality")
+    @test M.needs_consumer_stage("gates", "all")
+    @test M.needs_consumer_stage("delivery", "all")
+    @test M.needs_consumer_stage("all", "all")
+    deps = M.phase_dependencies(commands)
+    @test deps["api-export"] == "docs" && deps["api-export-check"] == "api-export"
     @test issubset(M.DELIVERY_PHASES, Set(names))
     for item in commands
         @test item[2][1] == "julia" && item[4] in ("unit", "quality", "outer")
@@ -400,6 +405,60 @@ end
         endswith(argument, ".jl") &&
             !isabspath(argument) &&
             @test isfile(joinpath(M.ROOT, argument))
+    end
+end
+
+@testset "the consumer depot cache skips local packages and temporary files" begin
+    mktempdir(; prefix="libtmux-julia-consumer-cache-") do base
+        consumer = joinpath(base, "consumer")
+        cached = joinpath(base, "cached")
+        seeded = joinpath(base, "seeded")
+        version = "v$(VERSION.major).$(VERSION.minor)"
+        for (root, contents) in (
+            (joinpath(consumer, "packages", "JSON"), "pkg"),
+            (joinpath(consumer, "artifacts", "abc"), "art"),
+            (joinpath(consumer, "compiled", version, "JSON"), "ok"),
+            (joinpath(consumer, "compiled", version, "MbedTLS_jll"), "jll"),
+            (joinpath(consumer, "compiled", version, "LibTmux"), "local"),
+            (joinpath(consumer, "compiled", version, "LibTmuxMCP"), "local"),
+            (joinpath(consumer, "compiled", version, "LibTmuxWorkspace"), "local"),
+        )
+            mkpath(root)
+            write(joinpath(root, "data.ji"), contents)
+        end
+        lib_dir = joinpath(consumer, "artifacts", "abc", "lib")
+        mkpath(lib_dir)
+        write(joinpath(lib_dir, "libfoo.so.1"), "libfoo")
+        symlink("libfoo.so.1", joinpath(lib_dir, "libfoo.so"))
+        symlink("../../../outside", joinpath(consumer, "artifacts", "abc", "escape.so"))
+        symlink("/etc/hosts", joinpath(consumer, "artifacts", "abc", "abs.so"))
+        write(joinpath(consumer, "compiled", version, "jl_temp"), "tmp")
+        saved = M.save_consumer_depot(consumer, cached, version)
+        @test saved == 5
+        @test !ispath(joinpath(cached, "compiled", version, "MbedTLS_jll"))
+        @test !ispath(joinpath(cached, "compiled", version, "LibTmux"))
+        @test !ispath(joinpath(cached, "compiled", version, "LibTmuxMCP"))
+        @test !ispath(joinpath(cached, "compiled", version, "LibTmuxWorkspace"))
+        @test !ispath(joinpath(cached, "compiled", version, "jl_temp"))
+        @test isfile(joinpath(cached, "compiled", version, "JSON", "data.ji"))
+        # Preserve an already compiled local package file if seeding an active depot.
+        mkpath(joinpath(seeded, "compiled", version, "JSON"))
+        write(joinpath(seeded, "compiled", version, "JSON", "data.ji"), "existing")
+        restored = M.seed_consumer_depot(cached, seeded, version)
+        @test restored == 4
+        @test read(joinpath(seeded, "compiled", version, "JSON", "data.ji"), String) ==
+              "existing"
+        @test isfile(joinpath(seeded, "packages", "JSON", "data.ji"))
+        @test isfile(joinpath(seeded, "artifacts", "abc", "data.ji"))
+        @test islink(joinpath(seeded, "artifacts", "abc", "lib", "libfoo.so"))
+        @test readlink(joinpath(seeded, "artifacts", "abc", "lib", "libfoo.so")) ==
+              "libfoo.so.1"
+        @test read(joinpath(seeded, "artifacts", "abc", "lib", "libfoo.so"), String) ==
+              "libfoo"
+        @test !ispath(joinpath(seeded, "artifacts", "abc", "escape.so")) &&
+              !islink(joinpath(seeded, "artifacts", "abc", "escape.so"))
+        @test !ispath(joinpath(seeded, "artifacts", "abc", "abs.so")) &&
+              !islink(joinpath(seeded, "artifacts", "abc", "abs.so"))
     end
 end
 
@@ -486,6 +545,62 @@ end
         grouped = only(results("results-unit-quality-runtime-t1-"))
         @test grouped["planned_phases"] == ["core-unit", "format"] &&
               grouped["not_run"] == []
+
+        # Parallel execution respects dependencies and gives each phase an isolated sandbox.
+        seen_sandboxes = String[]
+        seen_order = String[]
+        order_lock = ReentrantLock()
+        parallel_runner(name, argv; env, kwargs...) = begin
+            sandbox = env["TMUX_TMPDIR"]
+            name == "docs" && sleep(0.05)
+            lock(order_lock) do
+                push!(seen_sandboxes, sandbox)
+                push!(seen_order, name)
+            end
+            phase_result(name, "PASS")
+        end
+        parallel_plan = [
+            ("docs", String[], 30.0, "outer"),
+            ("api-export", String[], 30.0, "outer"),
+            ("api-export-check", String[], 30.0, "outer"),
+            ("format", String[], 30.0, "quality"),
+        ]
+        @test run_with(parallel_plan, parallel_runner; suite="gates", jobs=2) == 0
+        parallel_rec = only(results("results-all-gates-t1-"))
+        @test parallel_rec["status"] == "PASS"
+        @test length(seen_order) == 4 && length(unique(seen_sandboxes)) == 4
+        @test findfirst(==("docs"), seen_order) < findfirst(==("api-export"), seen_order)
+        @test findfirst(==("api-export"), seen_order) <
+              findfirst(==("api-export-check"), seen_order)
+
+        # Parallel real subprocesses do not reap active sibling phases.
+        real_parallel_plan = [
+            (
+                "fast-child",
+                [Base.julia_cmd()[1], "--startup-file=no", "-e", "sleep(0.05)"],
+                30.0,
+                "unit",
+            ),
+            (
+                "slow-child",
+                [Base.julia_cmd()[1], "--startup-file=no", "-e", "sleep(0.6)"],
+                30.0,
+                "unit",
+            ),
+        ]
+        @test run_with(
+            real_parallel_plan,
+            M.phase;
+            suite="all",
+            jobs=2,
+            julia=Base.julia_cmd()[1],
+        ) == 0
+        real_parallel_rec =
+            only(filter(r -> haskey(r, "orphan_cleanup"), results("results-all-t1-")))
+        @test real_parallel_rec["status"] == "PASS"
+        @test all(p -> p["status"] == "PASS", real_parallel_rec["phases"])
+        @test isempty(real_parallel_rec["orphan_cleanup"]["killed"]) &&
+              isempty(real_parallel_rec["orphan_cleanup"]["survivors"])
 
         # A socket a phase leaves in the sandbox fails the cell, whatever the phase says.
         leaking(name, argv; env, kwargs...) = begin

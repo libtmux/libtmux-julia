@@ -8,14 +8,16 @@ its planning job and builds its job matrix from the output; the table of support
 and refused releases lives in this script. A push and a pull request cover the
 oldest and the newest release, a `v*` tag and a dispatch with `scope=full` cover
 the whole table and the refusal lanes, and `scope=custom` covers the tmux
-versions, tags, branches and commits the dispatch names. `gate` runs in the
-`required` job and passes only when the planning job and every planned job passed
-and a lane the plan left out stayed skipped.
+versions, tags, branches and commits the dispatch names. `gate` runs in the `required` job and passes only when the planning job,
+`gates`, and every planned `check`/`reject` job passed and every lane the plan
+left out stayed skipped.
 
-Each runtime configuration runs one `unit-quality` job and one `outer` job.
-Delivery runs its whole suite in one job. Each job prepares its own stage
-and has a separate work window. Together the jobs run every applicable check.
-An explicit debug dispatch keeps the combined runtime suite in one job.
+Each `push`, `pull_request`, or default dispatch runs one `gates` job
+(tmux-independent unit, quality, script, and delivery checks at the newest
+tmux release) and `runtime` `outer` jobs across the planned tmux releases; a
+pull request touching only docs or issue-template workflow files skips the
+matrix while `required` still passes. An explicit debug dispatch keeps the
+combined runtime suite in one job.
 
 Print the plan for an event, as the workflow does:
 

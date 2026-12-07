@@ -3,14 +3,16 @@
 Prepares isolated Julia tooling for one cell of the `Julia` workflow, runs its
 checks offline, and writes sanitized evidence.
 
-The workflow's `check` job runs three commands in order. `prepare` resolves the
-pinned tool versions, exports the immutable consumer packages and warms the
-formatter, and is the only step that may use the network. `run` records every
-phase of the cell's suite and tier in its own tmux sandbox, with a fifteen-minute
-work limit, a separately bounded cleanup, and a receipt each native test suite
-must write. It fails a cell that leaves a socket or a process behind. `artifacts`
-removes local paths and known credentials from the logs and results and writes
-`summary.txt` and `timings.csv`. The stage is a directory outside the checkout.
+The workflow's `gates` and `check` jobs run three commands in order. `prepare`
+resolves the pinned tool versions and, for `gates` or `delivery`, exports the
+immutable consumer packages, and is the only step that may use the network.
+`run` records every phase of the cell's suite and tier in its own tmux sandbox
+(in parallel across independent `gates`/`delivery` phases when requested with
+`--jobs`), with a fifteen-minute work limit, a separately bounded cleanup, and a
+receipt each native test suite must write. It fails a cell that leaves a socket
+or a process behind. `artifacts` removes local paths and known credentials from
+the logs and results and writes `summary.txt` and `timings.csv`. The stage is a
+directory outside the checkout.
 
 ```console
 $ julia \

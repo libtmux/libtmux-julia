@@ -541,8 +541,6 @@ precompile workload through its supported preference. The formatter check
 still uses normal compilation and inspects every owned source file. Product
 precompilation is unchanged. Prepared metadata records the preference, and
 the runner rejects preference changes before checking the cell.
-Preparation runs the same read-only formatter check at the selected thread
-count. Its cost is included in preparation, independently of check timings.
 
 ```console
 $ matrix_stage=$(mktemp -d "${TMPDIR:-/tmp}/ltj-matrix.XXXXXX")
@@ -595,23 +593,25 @@ extensions, the manual, external imports and discovered examples.
 Its stopped-reader checks exercise actual launcher stdio and require owned
 writers to retire when their readers stop consuming output.
 
-The matrix runner can split a platform cell into `runtime` and `delivery`
-suites. Runtime covers units, quality and library/application tests. Delivery
-covers extensions, documentation, external imports, examples and launchers.
-Both must pass at the same source revision to complete a split cell. Use
-`--suite runtime` or `--suite delivery` to run one partition locally; omitting
-the option runs both. CI runs `--tier unit-quality` and `--tier outer` in
-jobs with independent preparation and work windows. Each job has a
-900-second work cap and reserves 180 seconds for cleanup.
+The matrix runner can split checks into `gates`, `runtime`, and `delivery`
+suites. Gates cover units, quality checks, extensions, documentation, external
+imports, examples, and launchers. Runtime covers library and application tests,
+and delivery covers the non-tmux external phases on their own. Omit `--suite`
+to run the local library and delivery checks together. CI runs
+tmux-independent unit, quality, script, and delivery checks once in `gates`
+(using parallel phases), while `check` runs `--suite runtime --tier outer`
+across the planned tmux releases. Each job has a 900-second work cap and
+reserves 180 seconds for cleanup.
 
-Pull requests run Linux checks on Julia 1.13.1 with the oldest and the newest
-tmux release in `scripts/plan-matrix/plan-matrix.jl`, 3.3a and 3.8, at one
-thread, and 3.8 at four threads. A `v*` tag and a manual run with `scope=full` check tmux 3.3a,
-3.4, 3.5a, 3.6b, 3.7, 3.7a, 3.7b and 3.7c at one thread, 3.7c at four threads
-and 3.8 at one thread. The floor, 3.7c and 3.8 configurations run required
-runtime and delivery jobs. The others run runtime jobs because delivery
-checks do not vary with tmux. The plan runs each applicable phase once.
-The `required` job passes after the planner and every planned check pass.
+Pull requests and trunk pushes run Linux checks on Julia 1.13.1 with `gates` at
+tmux 3.8 and `runtime` on the oldest and newest releases in
+`scripts/plan-matrix/plan-matrix.jl`, 3.3a and 3.8, at one thread, plus 3.8 at
+four threads (skipping the matrix on PRs that only edit docs or issue-template
+workflow files). A `v*` tag and a manual run with `scope=full` run `gates` at
+3.8 plus `runtime` across tmux 3.3a, 3.4, 3.5a, 3.6b, 3.7, 3.7a, 3.7b, 3.7c,
+and 3.8 at one thread, and 3.7c at four threads, along with the four legacy
+refusal cells. The plan runs each applicable phase once. The `required` job
+passes after the planner and every planned check pass.
 
 ### Running CI against any tmux
 

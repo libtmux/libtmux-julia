@@ -48,16 +48,45 @@ on:
 permissions:
   contents: read
 
-# Keep publication and close cleanup in one queue. The lock covers builds
-# too, so a close event cannot delete a preview before its build publishes.
+# Cancel superseded PR builds while letting non-PR builds finish; only
+# publish jobs serialize per target version prefix.
 concurrency:
-  group: docs-deploy-${{ github.repository }}
-  queue: max
+  group: docs-build-${{ github.repository }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-slim
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
+          if [[ -z "$changed" ]] || grep -Eq '^(src/|ext/|packages/[^/]+/src/|packages/[^/]+/Project\.toml$|docs/|examples/|README\.md$|Project\.toml$|\.tool-versions$|\.github/workflows/docs\.yml$)' <<< "$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # The shared identity uses github.sha, the tested PR merge commit. Only
   # same-repository PRs publish; fork PRs run the build without publishing.
+  # Keep both workflow pins on the IAM-allowlisted revision until companion
+  # libtmux/docs#421 (4d5c71c8c93156d66d9aa57abb8f427a91a2bf6d) is allowlisted.
   build:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     uses: libtmux/docs/.github/workflows/port-docs.yml@6e47aa143726238d3e276161e012073c5d1b08ed
     with:
       port: julia
@@ -73,6 +102,9 @@ jobs:
   publish:
     needs: build
     if: needs.build.outputs.should-publish == 'true'
+    concurrency:
+      group: docs-deploy-${{ github.repository }}-${{ matrix.kind == 'pr' && matrix.version || 'published' }}
+      queue: max
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
