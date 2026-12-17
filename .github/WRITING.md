@@ -75,9 +75,10 @@ is the model: tasks as sections, the API linked under each heading.
 ## Markdown
 
 Use CommonMark. Wrap repository prose at 80 columns, except tables and long
-links. Do not hard-wrap GitHub issue or pull request paragraphs. Put blank
-lines around headings and lists. Keep published text free of personal
-information and local absolute paths.
+links. Do not hard-wrap GitHub release notes, issue, pull request, or comment
+bodies; keep each prose paragraph and list item on one line (unwrap entries
+copied from `CHANGELOG.md`). Put blank lines around headings and lists. Keep
+published text free of personal information and local absolute paths.
 
 Code blocks are paste-and-run units:
 
