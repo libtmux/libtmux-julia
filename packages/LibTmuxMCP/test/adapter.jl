@@ -648,3 +648,73 @@ end
         close(app)
     end
 end
+
+@testset "SDK 0.7.1 transport close, file-path input, and capability filtering" begin
+    @test SDK.close === Base.close
+    transport = LibTmuxMCP._StdioTransport(IOBuffer("{}\n"), IOBuffer())
+    @test SDK.is_connected(transport)
+    close(transport)
+    @test !SDK.is_connected(transport)
+    close(transport)
+    @test !SDK.is_connected(transport)
+
+    filtered = LibTmuxMCP._discovery_response(
+        Codec.json(
+            Dict(
+                "jsonrpc"=>"2.0",
+                "id"=>"disc",
+                "result"=>Dict(
+                    "supportedVersions"=>["2025-11-25"],
+                    "capabilities"=>Dict(
+                        "tools"=>Dict(),
+                        "resources"=>Dict(),
+                        "tasks"=>Dict(),
+                        "extensions"=>Dict("io.modelcontextprotocol/skills"=>Dict()),
+                    ),
+                ),
+            ),
+        ),
+    )
+    decoded = Codec.parse(filtered; dicttype=Dict{String,Any})
+    @test Set(keys(decoded["result"]["capabilities"])) == Set(["tools"])
+    @test decoded["result"]["supportedVersions"] == collect(LibTmuxMCP._SUPPORTED_PROTOCOLS)
+
+    mktempdir() do dir
+        for (name, payload) in (
+            ("req.json", protocol_request("leak", "ping")),
+            ("secret.txt", "leak-plaintext"),
+        )
+            secret = joinpath(dir, name)
+            write(secret, payload)
+            parsed = SDK.parse_message(secret)
+            @test parsed isa SDK.JSONRPCError
+            @test parsed.id === nothing
+            @test parsed.error.code == -32700
+            @test parsed.error.message == "Invalid JSON"
+            @test parsed.error.data === nothing
+            @test !occursin("leak", parsed.error.message)
+            @test !occursin(secret, parsed.error.message)
+        end
+    end
+
+    mem = MemoryProtocol()
+    dispatcher = LibTmuxMCP._Dispatcher(
+        ReentrantLock(),
+        Dict{Union{Int,String},LibTmuxMCP._PendingRequest}(),
+        Dict{Union{Int,String},LibTmuxMCP._PendingRequest}(),
+        Channel{LibTmuxMCP._Job}(1),
+        LibTmuxMCP._Egress(10, 1024),
+        false,
+        nothing,
+    )
+    wrapper = LibTmuxMCP._DispatchTransport(mem, dispatcher)
+    @test SDK.is_connected(wrapper)
+    close(wrapper)
+    @test !SDK.is_connected(wrapper)
+    @test !SDK.is_connected(mem)
+    @test dispatcher.failure === nothing
+    close(wrapper)
+    @test !SDK.is_connected(wrapper)
+    @test !SDK.is_connected(mem)
+    @test dispatcher.failure === nothing
+end
