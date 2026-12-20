@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+#### `libtmux-mcp` requires `ModelContextProtocol` `0.7.1`
+
+`LibTmuxMCP` pins `ModelContextProtocol` to `=0.7.1` (previously `=0.7.0`),
+adopting the upstream `Base.close` transport interface, JSON3 file-path input
+fix, and `null` `_meta.protocolVersion` rejection. Upstream prompt-template,
+HTTP framing, and `HTTP 1.5.5` minimum fixes are also carried by `0.7.1`;
+`libtmux-mcp` does not expose prompts or remote HTTP. (#133)
+
 #### Closing a pull request deletes its documentation preview
 
 `docs-preview-cleanup.yml` runs on `pull_request` when a same-repository pull

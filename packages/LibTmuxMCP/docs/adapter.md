@@ -1,6 +1,6 @@
 # SDK adapter contract
 
-The private adapter admits exactly ModelContextProtocol 0.7.0, pinned in
+The private adapter admits exactly ModelContextProtocol 0.7.1, pinned in
 [Project.toml](../Project.toml). Its stock server loop serializes ordinary tool
 waits and replaces the global logger, so this package uses a private adapter
 around its parser, registration, handlers, and serialization.
@@ -34,8 +34,8 @@ The adapter implements these contracts:
   errors remain available through `CompositeException`. Arbitrary borrowed
   streams cannot promise interruptible writes without an ownership contract.
 - Scope logging with `with_logger`. Keep stdout protocol-only. Filter SDK
-  discovery to the supported profiles and capabilities; tasks, resource
-  subscriptions and remote HTTP remain unadvertised and unrouted.
+  discovery to the supported profiles and capabilities; skills, tasks,
+  resource subscriptions and remote HTTP remain unadvertised and unrouted.
 
 The default limits are four workers, 16 admitted ordinary requests, 40 queued
 outbound messages, 2 MiB per inbound JSON message, and 8 MiB of queued outbound

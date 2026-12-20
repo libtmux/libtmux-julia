@@ -25,7 +25,7 @@ const PINNED_TOOLS = [
     "Tables" => "1.14.0",
     "JSON" => "1.9.0",
     "YAML" => "0.4.17",
-    "ModelContextProtocol" => "0.7.0",
+    "ModelContextProtocol" => "0.7.1",
 ]
 
 # JuliaFormatter's default workload formats a copied package tree in every style.
