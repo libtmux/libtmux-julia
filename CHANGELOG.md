@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+#### Closing a pull request deletes its documentation preview
+
+`docs-preview-cleanup.yml` runs on `pull_request` when a same-repository pull
+request closes, and deletes that pull request's preview. GitHub does not start
+the job on `pull_request_target`.
+
 #### `libtmux-mcp` states each tool's capability
 
 Each tool in the `tools/list` reply carries
