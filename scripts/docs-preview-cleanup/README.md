@@ -1,9 +1,10 @@
 # docs-preview-cleanup
 
-Deletes the documentation preview of a closed pull request. The
-`docs-preview-cleanup.yml` workflow runs it when a pull request closes, on the
-default branch's copy of the script, so no pull request content runs with the
-cleanup role.
+Deletes the documentation preview of a closed pull request. When a
+same-repository pull request closes, `docs-preview-cleanup.yml` makes the same
+checks in `bash` and `jq` on that pull request's copy of the workflow, without
+running this script. The boundary is the cleanup role, which can only list and
+delete under `en/julia/pr-*` and `ja/julia/pr-*`.
 
 It has two actions:
 
