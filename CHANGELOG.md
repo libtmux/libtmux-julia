@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.2-alpha.2 - 2026-12-20
+
 #### `libtmux-mcp` requires `ModelContextProtocol` `0.7.1`
 
 `LibTmuxMCP` pins `ModelContextProtocol` to `=0.7.1` (previously `=0.7.0`),
