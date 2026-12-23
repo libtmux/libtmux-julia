@@ -87,7 +87,7 @@ jobs:
   build:
     needs: changes
     if: needs.changes.outputs.run == 'true'
-    uses: libtmux/docs/.github/workflows/port-docs.yml@16e09af4f35e52943ea994b390bce989c9cd59e4
+    uses: libtmux/docs/.github/workflows/port-docs.yml@dcc874e19c84b6722fc8b59f8466333bc3d8408c
     with:
       port: julia
       tag-prefix: ''
@@ -111,7 +111,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@16e09af4f35e52943ea994b390bce989c9cd59e4
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@dcc874e19c84b6722fc8b59f8466333bc3d8408c
     with:
       # Unprefixed by locale: reusable-deploy prepends <locale>/ itself when
       # `port` is set, so this becomes en/julia/<version>.
