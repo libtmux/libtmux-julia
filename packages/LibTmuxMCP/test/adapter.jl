@@ -682,7 +682,7 @@ end
     end
 end
 
-@testset "SDK 0.7.1 transport close, file-path input, and capability filtering" begin
+@testset "SDK 0.7.3 transport close, file-path input, and capability filtering" begin
     @test SDK.close === Base.close
     transport = LibTmuxMCP._StdioTransport(IOBuffer("{}\n"), IOBuffer())
     @test SDK.is_connected(transport)

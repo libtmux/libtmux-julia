@@ -17,7 +17,7 @@ Logging = "<0.0.1, 1"
 Test = "<0.0.1, 1"
 LibTmux = "0.1"
 JSON = "1.9"
-ModelContextProtocol = "=0.7.1"
+ModelContextProtocol = "=0.7.3"
 PrecompileTools = "1.2"
 julia = "1.13.1"
 

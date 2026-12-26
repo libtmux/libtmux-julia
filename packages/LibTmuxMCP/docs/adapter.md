@@ -1,6 +1,6 @@
 # SDK adapter contract
 
-The private adapter admits exactly ModelContextProtocol 0.7.1, pinned in
+The private adapter admits exactly ModelContextProtocol 0.7.3, pinned in
 [Project.toml](../Project.toml). Its stock server loop serializes ordinary tool
 waits and replaces the global logger, so this package uses a private adapter
 around its parser, registration, handlers, and serialization.
