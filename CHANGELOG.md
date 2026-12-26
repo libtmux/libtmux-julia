@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+#### `libtmux-mcp` requires `ModelContextProtocol` `0.7.3`
+
+`LibTmuxMCP` pins `ModelContextProtocol` to `=0.7.3` (previously `=0.7.1`). That
+release needs HTTP.jl 1.10 or later, or HTTP.jl 2.13.5 or later, so an
+environment that holds HTTP.jl below 1.10 has to let it move. The security
+repairs in `0.7.2` concern servers that clients reach over HTTP and the text of
+exceptions that tools throw; `libtmux-mcp` speaks stdio, and its tools return
+their own errors. From `0.7.2` the SDK answers a call without a required
+argument in plain text. `libtmux-mcp` keeps its structured error, with a `code`
+such as `target_required`.
+
 ## 0.1.2-alpha.2 - 2026-12-20
 
 #### `libtmux-mcp` requires `ModelContextProtocol` `0.7.1`
