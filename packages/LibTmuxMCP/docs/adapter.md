@@ -10,6 +10,10 @@ The adapter implements these contracts:
 - Normalize the pinned SDK's nested `JSON3.Object` values to string-keyed
   dictionaries before tool handlers. Do not accept symbol keys in ordinary
   caller dictionaries or weaken wire validation.
+- Dispatch calls on a second SDK server whose tools carry no input schema, and
+  list tools from the first. The handler then answers a missing required
+  argument with the structured error of the tool's output schema; an SDK from
+  0.7.2 on would answer it first, in plain text.
 - Freeze registration before serving. Use the SDK's pure server constructor;
   do not start its task-notification dispatcher.
 - Keep a fixed worker pool, bounded request ledger, and one bounded writer.

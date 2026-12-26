@@ -273,11 +273,14 @@ function _sdk_arguments(value::AbstractDict)
         throw(ArgumentError("JSON object keys must be strings"))
     Dict{String,Any}(key => _sdk_arguments(item) for (key, item) in pairs(value))
 end
+# Without its schema, a missing required argument reaches the handler, which
+# answers with the structured error that the output schema declares. An SDK from
+# 0.7.2 on would answer first, in plain text.
 function _adapt_tool(tool::SDK.MCPTool)
     properties = (;
         (
             name => getfield(tool, name) for
-            name in fieldnames(SDK.MCPTool) if name != :handler
+            name in fieldnames(SDK.MCPTool) if !(name in (:handler, :input_schema))
         )...
     )
     SDK.MCPTool(;
@@ -320,11 +323,14 @@ function _serve_transport(
         version=string(_PACKAGE_VERSION),
         capabilities=SDK.Capability[SDK.ToolCapability()],
     )
+    # Workers call through a second server: only the listed tools have schemas.
     server = SDK.Server(config; transport=wrapper)
+    calls = SDK.Server(config; transport=wrapper)
     for tool in tools
         tool isa SDK.MCPTool && tool.task_support === :forbidden ||
             throw(ArgumentError("only ordinary MCP tools are admitted"))
-        SDK.register!(server, _adapt_tool(tool))
+        SDK.register!(server, tool)
+        SDK.register!(calls, _adapt_tool(tool))
     end
     state = SDK.ServerState()
     writer = Threads.@spawn begin
@@ -356,7 +362,7 @@ function _serve_transport(
                             !dispatcher.closed && !pending.cancelled
                         end
                         if allowed
-                            response = SDK.process_message(server, job.state, job.message)
+                            response = SDK.process_message(calls, job.state, job.message)
                             if response !== nothing
                                 _enqueue!(dispatcher, response, pending; final=true) ||
                                     _finish_reply!(dispatcher, pending)

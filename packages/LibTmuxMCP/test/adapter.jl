@@ -649,6 +649,39 @@ end
     end
 end
 
+@testset "a missing argument keeps the structured tool error" begin
+    server = LibTmuxMCP.LibTmux.Server(socket_path="/tmp/libtmux-julia-uncontacted/s")
+    app = Application(server; allowed_tools=("capture_pane", "run_operations"))
+    transport = MemoryProtocol()
+    task = Threads.@spawn LibTmuxMCP._serve_transport(
+        transport,
+        tools(app);
+        workers=1,
+        capacity=1,
+    )
+    try
+        put!(transport.input, protocol_request("list", "tools/list"))
+        listed = protocol_response(transport)["result"]["tools"]
+        @test Dict(tool["name"]=>tool["inputSchema"]["required"] for tool in listed) ==
+              Dict("capture_pane"=>["target"], "run_operations"=>["operations"])
+        for (name, code) in
+            (("capture_pane", "target_required"), ("run_operations", "invalid_arguments"))
+            put!(transport.input, protocol_request(name, "tools/call", Dict("name"=>name)))
+            result = protocol_response(transport)["result"]
+            @test result["isError"]
+            error = get(result, "structuredContent", Dict("error"=>Dict()))["error"]
+            @test get(error, "code", nothing) == code
+            @test get(error, "effects", nothing) == "none"
+        end
+        put!(transport.input, nothing)
+        @test fetch(task).remaining == 0
+    finally
+        isopen(transport.input) && put!(transport.input, nothing)
+        fetch(task)
+        close(app)
+    end
+end
+
 @testset "SDK 0.7.1 transport close, file-path input, and capability filtering" begin
     @test SDK.close === Base.close
     transport = LibTmuxMCP._StdioTransport(IOBuffer("{}\n"), IOBuffer())
