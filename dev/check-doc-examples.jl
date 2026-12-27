@@ -379,6 +379,8 @@ function shipped_documents(root)
                     !(name in ("build", "results", "__pycache__", "node_modules", ".git")),
                 directories,
             )
+            # The pages of libtmux.org are built and checked with that site instead.
+            directory == joinpath(root, "docs") && filter!(!=("pages"), directories)
             append!(
                 files,
                 [joinpath(directory, name) for name in names if endswith(name, ".md")],
