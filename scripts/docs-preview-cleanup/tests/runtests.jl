@@ -46,7 +46,7 @@ end
             "pull request number must be numeric",
         )
     end
-    @test D.preview_prefix("docs-bucket", "34") == "s3://docs-bucket/en/julia/pr-34/"
+    @test D.preview_prefix("docs-bucket", "34") == "s3://docs-bucket/pr-julia-34/"
 end
 
 @testset "the command line refuses a number before it calls gh or aws" begin

@@ -12,10 +12,10 @@
 # libtmux for Julia
 
 [![Julia](https://github.com/libtmux/libtmux-julia/actions/workflows/julia.yml/badge.svg)](https://github.com/libtmux/libtmux-julia/actions/workflows/julia.yml)
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/julia/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/julia/)
 [![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/libtmux/libtmux-julia/blob/master/LICENSE)
 
-[`LibTmux.jl`](https://libtmux.org/en/julia/latest/reference/libtmux/) creates
+[`LibTmux.jl`](https://libtmux.org/julia/reference/libtmux/) creates
 tmux sessions, splits panes, sends input and captures terminal output from
 Julia.
 
@@ -480,9 +480,9 @@ General registry yet, so install from the same source revision, as the
 Sessions, windows, panes, snapshots and control connections, using only Julia
 standard libraries.
 
-[API reference](https://libtmux.org/en/julia/latest/reference/) ·
-[Guides](https://libtmux.org/en/julia/latest/guides/) ·
-[Examples](https://libtmux.org/en/julia/latest/examples/)
+[API reference](https://libtmux.org/julia/reference/) ·
+[Guides](https://libtmux.org/julia/guides/) ·
+[Examples](https://libtmux.org/julia/examples/)
 
 A [`PaneWhere`][panewhere] criterion is also plain data.
 [`encode_where`][encode_where] converts one to a document without contacting
@@ -540,8 +540,8 @@ cat, cat
 Read a YAML or JSON workspace, plan it without contacting tmux, apply it to a
 server and freeze a running session back into a file.
 
-[API reference](https://libtmux.org/en/julia/latest/workspace/reference/) ·
-[Guide](https://libtmux.org/en/julia/latest/workspace/source-guide/) ·
+[API reference](https://libtmux.org/julia/workspace/reference/) ·
+[Guide](https://libtmux.org/julia/workspace/source-guide/) ·
 [Package README][repo-packages-libtmuxworkspace]
 
 From a checkout, after [`install_cli`][workspace_install_cli] creates
@@ -563,9 +563,9 @@ A local stdio MCP server for one tmux server, which a socket option or a
 variable names and which tmux otherwise picks. Its default tools list panes,
 capture a pane and send keys.
 
-[API reference](https://libtmux.org/en/julia/latest/mcp/reference/) ·
-[Tools](https://libtmux.org/en/julia/latest/mcp/tools/) ·
-[Guide](https://libtmux.org/en/julia/latest/mcp/source-guide/) ·
+[API reference](https://libtmux.org/julia/mcp/reference/) ·
+[Tools](https://libtmux.org/julia/mcp/tools/) ·
+[Guide](https://libtmux.org/julia/mcp/source-guide/) ·
 [Package README][repo-packages-libtmuxmcp]
 
 The server borrows a tmux server. `--start-session work` creates the session
@@ -627,58 +627,58 @@ Part of the [libtmux.org](https://libtmux.org/) family alongside Python
 [language ports](https://github.com/libtmux), and
 [tmux](https://github.com/tmux/tmux).
 
-[ai-policy]: https://libtmux.org/en/meta/ai-policy/
-[julia-guides]: https://libtmux.org/en/julia/latest/guides/
-[julia-reference]: https://libtmux.org/en/julia/latest/reference/
-[with_server]: https://libtmux.org/en/julia/latest/reference/libtmux-with_server/
-[new_session]: https://libtmux.org/en/julia/latest/reference/libtmux-new_session/
-[split_window]: https://libtmux.org/en/julia/latest/reference/libtmux-split_window/
-[resize_pane]: https://libtmux.org/en/julia/latest/reference/libtmux-resize_pane/
-[resize_window]: https://libtmux.org/en/julia/latest/reference/libtmux-resize_window/
-[kill_pane]: https://libtmux.org/en/julia/latest/reference/libtmux-kill_pane/
-[kill_window]: https://libtmux.org/en/julia/latest/reference/libtmux-kill_window/
-[kill_session]: https://libtmux.org/en/julia/latest/reference/libtmux-kill_session/
-[set_option]: https://libtmux.org/en/julia/latest/reference/libtmux-set_option/
-[set_hook]: https://libtmux.org/en/julia/latest/reference/libtmux-set_hook/
-[snapshot]: https://libtmux.org/en/julia/latest/reference/libtmux-snapshot-1gv6/
-[capture_pane]: https://libtmux.org/en/julia/latest/reference/libtmux-capture_pane/
-[capture_bytes]: https://libtmux.org/en/julia/latest/reference/libtmux-capture_bytes/
-[sessions]: https://libtmux.org/en/julia/latest/reference/libtmux-sessions/
-[server]: https://libtmux.org/en/julia/latest/reference/libtmux-server/
-[from_env]: https://libtmux.org/en/julia/latest/reference/libtmux-from_env/
-[run_command]: https://libtmux.org/en/julia/latest/reference/libtmux-run_command/
-[open_server]: https://libtmux.org/en/julia/latest/reference/libtmux-open_server/
-[panewhere]: https://libtmux.org/en/julia/latest/reference/libtmux-panewhere/
-[panes]: https://libtmux.org/en/julia/latest/reference/libtmux-panes/
-[selection]: https://libtmux.org/en/julia/latest/reference/libtmux-selection/
-[windows]: https://libtmux.org/en/julia/latest/reference/libtmux-windows/
-[windowlinks]: https://libtmux.org/en/julia/latest/reference/libtmux-windowlinks/
-[paneoccurrences]: https://libtmux.org/en/julia/latest/reference/libtmux-paneoccurrences/
-[set_title]: https://libtmux.org/en/julia/latest/reference/libtmux-set_title/
-[send_keys]: https://libtmux.org/en/julia/latest/reference/libtmux-send_keys/
-[observe_output]: https://libtmux.org/en/julia/latest/reference/libtmux-observe_output/
-[observation_cursor]: https://libtmux.org/en/julia/latest/reference/libtmux-observation_cursor/
-[decode_text]: https://libtmux.org/en/julia/latest/reference/libtmux-decode_text/
-[capture_baseline]: https://libtmux.org/en/julia/latest/reference/libtmux-capture_baseline/
-[open_control]: https://libtmux.org/en/julia/latest/reference/libtmux-open_control/
-[run_group]: https://libtmux.org/en/julia/latest/reference/libtmux-run_group/
-[run_batch]: https://libtmux.org/en/julia/latest/reference/libtmux-run_batch/
-[tmuxcommand]: https://libtmux.org/en/julia/latest/reference/libtmux-tmuxcommand/
-[wait_for_text]: https://libtmux.org/en/julia/latest/reference/libtmux-wait_for_text/
-[watch_screen]: https://libtmux.org/en/julia/latest/reference/libtmux-watch_screen/
-[ScreenWaitEnded]: https://libtmux.org/en/julia/latest/reference/libtmux-screenwaitended/
-[UnsupportedCapability]: https://libtmux.org/en/julia/latest/reference/libtmux-unsupportedcapability/
-[filters]: https://libtmux.org/en/julia/latest/reference/libtmux-filters/
-[encode_where]: https://libtmux.org/en/julia/latest/reference/libtmux-encode_where/
-[write_where_json]: https://libtmux.org/en/julia/latest/reference/libtmux-write_where_json/
-[read_where_json]: https://libtmux.org/en/julia/latest/reference/libtmux-read_where_json/
-[project_rows]: https://libtmux.org/en/julia/latest/reference/libtmux-project_rows/
-[workspace_install_cli]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-install_cli/
-[workspace_validate]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-validate/
-[mcp_install_cli]: https://libtmux.org/en/julia/latest/mcp/reference/libtmuxmcp-install_cli/
-[tool_list_panes]: https://libtmux.org/en/julia/latest/mcp/tools/list_panes/
-[tool_capture_pane]: https://libtmux.org/en/julia/latest/mcp/tools/capture_pane/
-[tool_send_keys]: https://libtmux.org/en/julia/latest/mcp/tools/send_keys/
+[ai-policy]: https://libtmux.org/meta/ai-policy/
+[julia-guides]: https://libtmux.org/julia/guides/
+[julia-reference]: https://libtmux.org/julia/reference/
+[with_server]: https://libtmux.org/julia/reference/libtmux-with_server/
+[new_session]: https://libtmux.org/julia/reference/libtmux-new_session/
+[split_window]: https://libtmux.org/julia/reference/libtmux-split_window/
+[resize_pane]: https://libtmux.org/julia/reference/libtmux-resize_pane/
+[resize_window]: https://libtmux.org/julia/reference/libtmux-resize_window/
+[kill_pane]: https://libtmux.org/julia/reference/libtmux-kill_pane/
+[kill_window]: https://libtmux.org/julia/reference/libtmux-kill_window/
+[kill_session]: https://libtmux.org/julia/reference/libtmux-kill_session/
+[set_option]: https://libtmux.org/julia/reference/libtmux-set_option/
+[set_hook]: https://libtmux.org/julia/reference/libtmux-set_hook/
+[snapshot]: https://libtmux.org/julia/reference/libtmux-snapshot-1gv6/
+[capture_pane]: https://libtmux.org/julia/reference/libtmux-capture_pane/
+[capture_bytes]: https://libtmux.org/julia/reference/libtmux-capture_bytes/
+[sessions]: https://libtmux.org/julia/reference/libtmux-sessions/
+[server]: https://libtmux.org/julia/reference/libtmux-server/
+[from_env]: https://libtmux.org/julia/reference/libtmux-from_env/
+[run_command]: https://libtmux.org/julia/reference/libtmux-run_command/
+[open_server]: https://libtmux.org/julia/reference/libtmux-open_server/
+[panewhere]: https://libtmux.org/julia/reference/libtmux-panewhere/
+[panes]: https://libtmux.org/julia/reference/libtmux-panes/
+[selection]: https://libtmux.org/julia/reference/libtmux-selection/
+[windows]: https://libtmux.org/julia/reference/libtmux-windows/
+[windowlinks]: https://libtmux.org/julia/reference/libtmux-windowlinks/
+[paneoccurrences]: https://libtmux.org/julia/reference/libtmux-paneoccurrences/
+[set_title]: https://libtmux.org/julia/reference/libtmux-set_title/
+[send_keys]: https://libtmux.org/julia/reference/libtmux-send_keys/
+[observe_output]: https://libtmux.org/julia/reference/libtmux-observe_output/
+[observation_cursor]: https://libtmux.org/julia/reference/libtmux-observation_cursor/
+[decode_text]: https://libtmux.org/julia/reference/libtmux-decode_text/
+[capture_baseline]: https://libtmux.org/julia/reference/libtmux-capture_baseline/
+[open_control]: https://libtmux.org/julia/reference/libtmux-open_control/
+[run_group]: https://libtmux.org/julia/reference/libtmux-run_group/
+[run_batch]: https://libtmux.org/julia/reference/libtmux-run_batch/
+[tmuxcommand]: https://libtmux.org/julia/reference/libtmux-tmuxcommand/
+[wait_for_text]: https://libtmux.org/julia/reference/libtmux-wait_for_text/
+[watch_screen]: https://libtmux.org/julia/reference/libtmux-watch_screen/
+[ScreenWaitEnded]: https://libtmux.org/julia/reference/libtmux-screenwaitended/
+[UnsupportedCapability]: https://libtmux.org/julia/reference/libtmux-unsupportedcapability/
+[filters]: https://libtmux.org/julia/reference/libtmux-filters/
+[encode_where]: https://libtmux.org/julia/reference/libtmux-encode_where/
+[write_where_json]: https://libtmux.org/julia/reference/libtmux-write_where_json/
+[read_where_json]: https://libtmux.org/julia/reference/libtmux-read_where_json/
+[project_rows]: https://libtmux.org/julia/reference/libtmux-project_rows/
+[workspace_install_cli]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-install_cli/
+[workspace_validate]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-validate/
+[mcp_install_cli]: https://libtmux.org/julia/mcp/reference/libtmuxmcp-install_cli/
+[tool_list_panes]: https://libtmux.org/julia/mcp/tools/list_panes/
+[tool_capture_pane]: https://libtmux.org/julia/mcp/tools/capture_pane/
+[tool_send_keys]: https://libtmux.org/julia/mcp/tools/send_keys/
 [repo-benchmark-readme-md]: https://github.com/libtmux/libtmux-julia/blob/master/benchmark/README.md
 [repo-capabilities-json]: https://github.com/libtmux/libtmux-julia/blob/master/capabilities.json
 [repo-changelog-md]: https://github.com/libtmux/libtmux-julia/blob/master/CHANGELOG.md

@@ -343,18 +343,18 @@ The package implements a subset with stricter duplicate, type, version and focus
 checks. It does not claim full tmuxp compatibility. Python plugins, arbitrary
 builders and sleeping readiness strategies are unsupported.
 
-[apply]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-apply/
-[configlimits]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-configlimits/
-[expand]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-expand/
-[freeze]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-freeze/
-[install_cli]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-install_cli/
-[main]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-main/
-[parse_config]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-parse_config/
-[planstep]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-planstep/
-[read_config]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-read_config/
-[run_before_script]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-run_before_script/
-[validate]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-validate/
-[with_server]: https://libtmux.org/en/julia/latest/reference/libtmux-with_server/
-[workspaceapplyerror]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-workspaceapplyerror/
-[workspaceconfigerror]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-workspaceconfigerror/
-[workspacedocument]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-workspacedocument/
+[apply]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-apply/
+[configlimits]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-configlimits/
+[expand]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-expand/
+[freeze]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-freeze/
+[install_cli]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-install_cli/
+[main]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-main/
+[parse_config]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-parse_config/
+[planstep]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-planstep/
+[read_config]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-read_config/
+[run_before_script]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-run_before_script/
+[validate]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-validate/
+[with_server]: https://libtmux.org/julia/reference/libtmux-with_server/
+[workspaceapplyerror]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-workspaceapplyerror/
+[workspaceconfigerror]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-workspaceconfigerror/
+[workspacedocument]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-workspacedocument/

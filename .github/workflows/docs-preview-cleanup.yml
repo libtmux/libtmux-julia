@@ -2,8 +2,7 @@ name: docs-preview-cleanup
 
 # GitHub does not start this job on pull_request_target. A closed pull
 # request's run uses that pull request's copy of this workflow, so the boundary
-# is the cleanup role: it can only list and delete under en/julia/pr-* and
-# ja/julia/pr-*.
+# is the cleanup role: it can only list and delete under pr-julia-*.
 on:
   pull_request:
     types: [closed]
@@ -76,4 +75,4 @@ jobs:
             exit 1
           }
           aws configure set default.s3.max_concurrent_requests 64
-          aws s3 rm "s3://$BUCKET/en/julia/pr-$PR/" --recursive
+          aws s3 rm "s3://$BUCKET/pr-julia-$PR/" --recursive

@@ -12,7 +12,7 @@
 # LibTmuxMCP
 
 [![Julia](https://github.com/libtmux/libtmux-julia/actions/workflows/julia.yml/badge.svg)](https://github.com/libtmux/libtmux-julia/actions/workflows/julia.yml)
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/julia/latest/mcp/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/julia/mcp/)
 [![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxMCP/LICENSE)
 
 Serve one tmux server to MCP clients over stdio: list panes, capture a pane and
@@ -30,9 +30,9 @@ else the one tmux picks. Shutdown removes only sessions it created.
 [Use the tools](#use-the-tools) · [Library use](#use-it-as-a-library) ·
 [Leaves out](#what-it-leaves-out) · [Support](#support-and-status) ·
 [Documentation](#documentation) ·
-[API reference](https://libtmux.org/en/julia/latest/mcp/reference/) ·
-[Tool pages](https://libtmux.org/en/julia/latest/mcp/tools/) ·
-[Guide](https://libtmux.org/en/julia/latest/mcp/source-guide/)
+[API reference](https://libtmux.org/julia/mcp/reference/) ·
+[Tool pages](https://libtmux.org/julia/mcp/tools/) ·
+[Guide](https://libtmux.org/julia/mcp/source-guide/)
 
 ## Quick start
 
@@ -359,33 +359,33 @@ ownership.
 | --- | --- |
 | [Contracts](https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxMCP/docs/contracts.md) | Targets, batches, waiting and ownership |
 | [Adapter ownership](https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxMCP/docs/adapter.md) | Protocol framing and resource limits |
-| [Tool pages](https://libtmux.org/en/julia/latest/mcp/tools/) | Input and output of every tool |
-| [API reference](https://libtmux.org/en/julia/latest/mcp/reference/) | Every public binding, one page each |
-| [Guide](https://libtmux.org/en/julia/latest/mcp/source-guide/) | Connect a client, step by step |
+| [Tool pages](https://libtmux.org/julia/mcp/tools/) | Input and output of every tool |
+| [API reference](https://libtmux.org/julia/mcp/reference/) | Every public binding, one page each |
+| [Guide](https://libtmux.org/julia/mcp/source-guide/) | Connect a client, step by step |
 | [Root README](https://github.com/libtmux/libtmux-julia/blob/master/README.md) | The core library and the other packages |
 
 ## License
 
 [MIT][mcp-license].
 
-[libtmux]: https://libtmux.org/en/julia/latest/reference/libtmux/
-[server]: https://libtmux.org/en/julia/latest/reference/libtmux-server/
-[install_cli]: https://libtmux.org/en/julia/latest/mcp/reference/libtmuxmcp-install_cli/
-[application]: https://libtmux.org/en/julia/latest/mcp/reference/libtmuxmcp-application/
-[tools]: https://libtmux.org/en/julia/latest/mcp/reference/libtmuxmcp-tools/
-[serve]: https://libtmux.org/en/julia/latest/mcp/reference/libtmuxmcp-serve/
-[main]: https://libtmux.org/en/julia/latest/mcp/reference/libtmuxmcp-main/
-[tool_list_panes]: https://libtmux.org/en/julia/latest/mcp/tools/list_panes/
-[tool_capture_pane]: https://libtmux.org/en/julia/latest/mcp/tools/capture_pane/
-[tool_send_keys]: https://libtmux.org/en/julia/latest/mcp/tools/send_keys/
-[tool_wait_for_text]: https://libtmux.org/en/julia/latest/mcp/tools/wait_for_text/
-[tool_send_keys_and_wait]: https://libtmux.org/en/julia/latest/mcp/tools/send_keys_and_wait/
-[tool_paste_text]: https://libtmux.org/en/julia/latest/mcp/tools/paste_text/
-[tool_resize_pane]: https://libtmux.org/en/julia/latest/mcp/tools/resize_pane/
-[tool_kill_pane]: https://libtmux.org/en/julia/latest/mcp/tools/kill_pane/
-[tool_run_operations]: https://libtmux.org/en/julia/latest/mcp/tools/run_operations/
-[tool_create_session]: https://libtmux.org/en/julia/latest/mcp/tools/create_session/
-[tool_teardown_session]: https://libtmux.org/en/julia/latest/mcp/tools/teardown_session/
+[libtmux]: https://libtmux.org/julia/reference/libtmux/
+[server]: https://libtmux.org/julia/reference/libtmux-server/
+[install_cli]: https://libtmux.org/julia/mcp/reference/libtmuxmcp-install_cli/
+[application]: https://libtmux.org/julia/mcp/reference/libtmuxmcp-application/
+[tools]: https://libtmux.org/julia/mcp/reference/libtmuxmcp-tools/
+[serve]: https://libtmux.org/julia/mcp/reference/libtmuxmcp-serve/
+[main]: https://libtmux.org/julia/mcp/reference/libtmuxmcp-main/
+[tool_list_panes]: https://libtmux.org/julia/mcp/tools/list_panes/
+[tool_capture_pane]: https://libtmux.org/julia/mcp/tools/capture_pane/
+[tool_send_keys]: https://libtmux.org/julia/mcp/tools/send_keys/
+[tool_wait_for_text]: https://libtmux.org/julia/mcp/tools/wait_for_text/
+[tool_send_keys_and_wait]: https://libtmux.org/julia/mcp/tools/send_keys_and_wait/
+[tool_paste_text]: https://libtmux.org/julia/mcp/tools/paste_text/
+[tool_resize_pane]: https://libtmux.org/julia/mcp/tools/resize_pane/
+[tool_kill_pane]: https://libtmux.org/julia/mcp/tools/kill_pane/
+[tool_run_operations]: https://libtmux.org/julia/mcp/tools/run_operations/
+[tool_create_session]: https://libtmux.org/julia/mcp/tools/create_session/
+[tool_teardown_session]: https://libtmux.org/julia/mcp/tools/teardown_session/
 [mcp-docs-contracts-md]: https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxMCP/docs/contracts.md
 [mcp-docs-contracts-md-batches]: https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxMCP/docs/contracts.md#batches
 [mcp-license]: https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxMCP/LICENSE
