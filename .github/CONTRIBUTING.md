@@ -323,21 +323,21 @@ to the same full commit in `libtmux/docs`. The native exporter comes from the
 calling workflow's tested commit; its provenance stays separate from the
 selected source revision.
 
-A `master` push publishes `/en/julia/latest/`. A `v*` release tag
-publishes its version, which is the default, plus `next` for a prerelease.
-Same-repository pull requests publish `/en/julia/pr-N/` from the tested
-merge commit. Before publishing, the workflow checks that the PR is still
+The site holds one copy of these docs, at
+[libtmux.org/julia](https://libtmux.org/julia/), and it describes `master`. A
+`master` push publishes it. A `v*` release tag builds the same pages from
+`master` again, so their install commands name the new release.
+Same-repository pull requests publish `/pr-julia-N/` from the tested merge
+commit. Before publishing, the workflow checks that the PR is still
 open in this repository and its current head and merge match the tested
 revision. Fork pull requests build without publishing. Closing a pull
 request deletes only its preview prefix, after confirming it is still
 closed. Cleanup shares the build and publication queue; rerunning an old
 closed event cannot delete a reopened PR's preview.
 
-To rebuild an existing revision, dispatch `docs.yml` from `master`. Set
-`source-ref`, `version`, `version-kind`, `is-default`, `resolves-to`, and
-`publish`. Use `resolves-to` only for an alias. Leave `publish` false for a
-build-only check. An immutable version must still identify its original
-source and package version. Inspect the build provenance and hosted page
+To build another revision, dispatch `docs.yml` from `master` with its
+`source-ref`. Leave `publish` false for a build-only check: publishing
+replaces the site's one copy. Inspect the build provenance and hosted page
 after publishing; a successful native export alone is not publication proof.
 
 ## Manual and examples

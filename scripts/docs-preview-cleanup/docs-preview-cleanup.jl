@@ -53,7 +53,7 @@ function eligible(response, pr)
 end
 
 "The S3 prefix that holds the preview of one pull request."
-preview_prefix(bucket, pr) = "s3://$bucket/en/julia/pr-$(pull_request_number(pr))/"
+preview_prefix(bucket, pr) = "s3://$bucket/pr-julia-$(pull_request_number(pr))/"
 
 function options(arguments, names)
     values = Dict{String,String}()

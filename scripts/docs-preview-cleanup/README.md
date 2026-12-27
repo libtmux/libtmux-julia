@@ -4,7 +4,7 @@ Deletes the documentation preview of a closed pull request. When a
 same-repository pull request closes, `docs-preview-cleanup.yml` makes the same
 checks in `bash` and `jq` on that pull request's copy of the workflow, without
 running this script. The boundary is the cleanup role, which can only list and
-delete under `en/julia/pr-*` and `ja/julia/pr-*`.
+delete under `pr-julia-*`.
 
 It has two actions:
 
@@ -16,7 +16,7 @@ It has two actions:
   the number is not a positive integer or the response is not the pull request
   asked for, with a state other than open or closed. `gh` filters the response
   down to two JSON-encoded fields, so the script needs no JSON package.
-- `delete` runs `aws s3 rm` on `s3://<bucket>/en/julia/pr-<number>/` with
+- `delete` runs `aws s3 rm` on `s3://<bucket>/pr-julia-<number>/` with
   `--recursive`, after the same number check.
 
 ```console
