@@ -95,12 +95,12 @@ $ julia \
     -e 'using Pkg; root=pwd(); Pkg.activate(".mcp-env"); Pkg.develop([Pkg.PackageSpec(path=root), Pkg.PackageSpec(path=joinpath(root,"packages","LibTmuxMCP"))]); Pkg.instantiate()'
 ```
 
-[application]: https://libtmux.org/en/julia/latest/mcp/reference/libtmuxmcp-application/
-[main]: https://libtmux.org/en/julia/latest/mcp/reference/libtmuxmcp-main/
-[serve]: https://libtmux.org/en/julia/latest/mcp/reference/libtmuxmcp-serve/
-[tool_capture_pane]: https://libtmux.org/en/julia/latest/mcp/tools/capture_pane/
-[tool_list_panes]: https://libtmux.org/en/julia/latest/mcp/tools/list_panes/
-[tool_run_operations]: https://libtmux.org/en/julia/latest/mcp/tools/run_operations/
-[tool_send_keys]: https://libtmux.org/en/julia/latest/mcp/tools/send_keys/
-[tool_send_keys_and_wait]: https://libtmux.org/en/julia/latest/mcp/tools/send_keys_and_wait/
-[tools]: https://libtmux.org/en/julia/latest/mcp/reference/libtmuxmcp-tools/
+[application]: https://libtmux.org/julia/mcp/reference/libtmuxmcp-application/
+[main]: https://libtmux.org/julia/mcp/reference/libtmuxmcp-main/
+[serve]: https://libtmux.org/julia/mcp/reference/libtmuxmcp-serve/
+[tool_capture_pane]: https://libtmux.org/julia/mcp/tools/capture_pane/
+[tool_list_panes]: https://libtmux.org/julia/mcp/tools/list_panes/
+[tool_run_operations]: https://libtmux.org/julia/mcp/tools/run_operations/
+[tool_send_keys]: https://libtmux.org/julia/mcp/tools/send_keys/
+[tool_send_keys_and_wait]: https://libtmux.org/julia/mcp/tools/send_keys_and_wait/
+[tools]: https://libtmux.org/julia/mcp/reference/libtmuxmcp-tools/

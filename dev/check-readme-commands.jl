@@ -11,7 +11,7 @@ const README_FILES =
     ("README.md", "packages/LibTmuxWorkspace/README.md", "packages/LibTmuxMCP/README.md")
 const README_TREE = "https://github.com/libtmux/libtmux-julia/tree/master/"
 const README_BLOB = "https://github.com/libtmux/libtmux-julia/blob/master/"
-const README_SITE = "https://libtmux.org/en/julia/latest/"
+const README_SITE = "https://libtmux.org/julia/"
 const README_DEADLINE = 180.0
 # Directories whose headings in the root README must link them, and a file
 # that proves each one is the package directory it claims to be.

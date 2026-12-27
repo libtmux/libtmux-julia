@@ -12,7 +12,7 @@
 # LibTmuxWorkspace
 
 [![Julia](https://github.com/libtmux/libtmux-julia/actions/workflows/julia.yml/badge.svg)](https://github.com/libtmux/libtmux-julia/actions/workflows/julia.yml)
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/julia/latest/workspace/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/julia/workspace/)
 [![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxWorkspace/LICENSE)
 
 Load tmuxp-style YAML or JSON workspaces into tmux, and freeze a running
@@ -33,8 +33,8 @@ share the same operations.
 [Command line](#use-the-command-line) ·
 [Errors](#handle-errors-and-limits) · [Leaves out](#what-it-leaves-out) ·
 [Support](#support-and-status) · [Documentation](#documentation) ·
-[API reference](https://libtmux.org/en/julia/latest/workspace/reference/) ·
-[Guide](https://libtmux.org/en/julia/latest/workspace/source-guide/)
+[API reference](https://libtmux.org/julia/workspace/reference/) ·
+[Guide](https://libtmux.org/julia/workspace/source-guide/)
 
 ## Quick start
 
@@ -501,8 +501,8 @@ lists the defaults and what `validate` copies.
 | | |
 | --- | --- |
 | [Contracts](https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxWorkspace/docs/contracts.md) | Every rule behind the file format, loading, freezing and the launcher |
-| [API reference](https://libtmux.org/en/julia/latest/workspace/reference/) | Every public binding, one page each |
-| [Guide](https://libtmux.org/en/julia/latest/workspace/source-guide/) | Load a workspace, step by step |
+| [API reference](https://libtmux.org/julia/workspace/reference/) | Every public binding, one page each |
+| [Guide](https://libtmux.org/julia/workspace/source-guide/) | Load a workspace, step by step |
 | [Root README](https://github.com/libtmux/libtmux-julia/blob/master/README.md) | The core library and the other packages |
 | [Changelog](https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxWorkspace/CHANGELOG.md) | What each release changed |
 
@@ -510,24 +510,24 @@ lists the defaults and what `validate` copies.
 
 [MIT][ws-license].
 
-[libtmux]: https://libtmux.org/en/julia/latest/reference/libtmux/
-[with_server]: https://libtmux.org/en/julia/latest/reference/libtmux-with_server/
-[server]: https://libtmux.org/en/julia/latest/reference/libtmux-server/
-[validate]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-validate/
-[plan]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-plan/
-[apply]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-apply/
-[freeze]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-freeze/
-[read_config]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-read_config/
-[expand]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-expand/
-[parse_config]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-parse_config/
-[applyerror]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-workspaceapplyerror/
-[document]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-workspacedocument/
-[run_before_script]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-run_before_script/
-[install_cli]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-install_cli/
-[main]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-main/
-[configlimits]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-configlimits/
-[configerror]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-workspaceconfigerror/
-[planstep]: https://libtmux.org/en/julia/latest/workspace/reference/libtmuxworkspace-planstep/
+[libtmux]: https://libtmux.org/julia/reference/libtmux/
+[with_server]: https://libtmux.org/julia/reference/libtmux-with_server/
+[server]: https://libtmux.org/julia/reference/libtmux-server/
+[validate]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-validate/
+[plan]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-plan/
+[apply]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-apply/
+[freeze]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-freeze/
+[read_config]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-read_config/
+[expand]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-expand/
+[parse_config]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-parse_config/
+[applyerror]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-workspaceapplyerror/
+[document]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-workspacedocument/
+[run_before_script]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-run_before_script/
+[install_cli]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-install_cli/
+[main]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-main/
+[configlimits]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-configlimits/
+[configerror]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-workspaceconfigerror/
+[planstep]: https://libtmux.org/julia/workspace/reference/libtmuxworkspace-planstep/
 [ws-docs-contracts-md-applying-a-plan]: https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxWorkspace/docs/contracts.md#applying-a-plan
 [ws-docs-contracts-md-freezing-a-session]: https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxWorkspace/docs/contracts.md#freezing-a-session
 [ws-docs-contracts-md-ownership-limits-and-errors]: https://github.com/libtmux/libtmux-julia/blob/master/packages/LibTmuxWorkspace/docs/contracts.md#ownership-limits-and-errors

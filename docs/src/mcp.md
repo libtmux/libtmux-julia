@@ -124,22 +124,22 @@ Private = false
 Order = [:module, :type, :function]
 ```
 
-[list_panes]: https://libtmux.org/en/julia/latest/mcp/tools/list_panes/
+[list_panes]: https://libtmux.org/julia/mcp/tools/list_panes/
 
-[send_keys]: https://libtmux.org/en/julia/latest/mcp/tools/send_keys/
+[send_keys]: https://libtmux.org/julia/mcp/tools/send_keys/
 
-[wait_for_text]: https://libtmux.org/en/julia/latest/mcp/tools/wait_for_text/
+[wait_for_text]: https://libtmux.org/julia/mcp/tools/wait_for_text/
 
-[run_operations]: https://libtmux.org/en/julia/latest/mcp/tools/run_operations/
+[run_operations]: https://libtmux.org/julia/mcp/tools/run_operations/
 
-[send_keys_and_wait]: https://libtmux.org/en/julia/latest/mcp/tools/send_keys_and_wait/
+[send_keys_and_wait]: https://libtmux.org/julia/mcp/tools/send_keys_and_wait/
 
-[capture_pane]: https://libtmux.org/en/julia/latest/mcp/tools/capture_pane/
+[capture_pane]: https://libtmux.org/julia/mcp/tools/capture_pane/
 
-[teardown_session]: https://libtmux.org/en/julia/latest/mcp/tools/teardown_session/
+[teardown_session]: https://libtmux.org/julia/mcp/tools/teardown_session/
 
-[atomic]: https://libtmux.org/en/julia/latest/mcp/tools/run_operations/#mcp.tool.run_operations.output/anyOf/0/properties/atomic
+[atomic]: https://libtmux.org/julia/mcp/tools/run_operations/#mcp.tool.run_operations.output/anyOf/0/properties/atomic
 
-[failedIndex]: https://libtmux.org/en/julia/latest/mcp/tools/run_operations/#mcp.tool.run_operations.output/anyOf/1/properties/failedIndex
+[failedIndex]: https://libtmux.org/julia/mcp/tools/run_operations/#mcp.tool.run_operations.output/anyOf/1/properties/failedIndex
 
-[error-effects]: https://libtmux.org/en/julia/latest/mcp/tools/run_operations/#mcp.tool.run_operations.output/anyOf/3/properties/error/properties/effects
+[error-effects]: https://libtmux.org/julia/mcp/tools/run_operations/#mcp.tool.run_operations.output/anyOf/3/properties/error/properties/effects
