@@ -1,0 +1,311 @@
+[
+  {
+    "port": "julia",
+    "symbol": "LibTmux.observe_output",
+    "command": "refresh-client",
+    "scope": null,
+    "when": "output is not yet enabled",
+    "evidence": [
+      {
+        "at": "src/observation.jl",
+        "has": [
+          "hub.output_enabled && return false"
+        ]
+      },
+      {
+        "at": "src/observation.jl",
+        "has": [
+          "[\"refresh-client\", \"-f\","
+        ]
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.capture_bytes",
+    "command": "delete-buffer",
+    "scope": null,
+    "when": "on a ControlConnection",
+    "receiver": "ControlConnection",
+    "evidence": [
+      {
+        "at": "src/control_io.jl:84",
+        "through": 164,
+        "has": [
+          "function capture_bytes("
+        ]
+      },
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "\"delete-buffer\""
+        ]
+      },
+      {
+        "at": "src/control_io.jl:150"
+      },
+      {
+        "at": "src/pane_io.jl:99",
+        "through": 121,
+        "has": [
+          "function capture_bytes("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.load_buffer",
+    "command": "display-message",
+    "scope": null,
+    "when": "on a Server",
+    "receiver": "Server",
+    "evidence": [
+      {
+        "at": "src/pane_io.jl:219",
+        "through": 239,
+        "has": [
+          "function load_buffer("
+        ]
+      },
+      {
+        "at": "src/acquisition.jl",
+        "has": [
+          "\"display-message\""
+        ],
+        "within": "_verify_row_codec"
+      },
+      {
+        "at": "src/pane_io.jl:223"
+      },
+      {
+        "at": "src/control_buffers.jl:68",
+        "through": 72,
+        "has": [
+          "function load_buffer("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.snapshot",
+    "command": "display-message",
+    "scope": null,
+    "when": "on a Server",
+    "receiver": "Server",
+    "evidence": [
+      {
+        "at": "src/acquisition.jl:415",
+        "through": 445,
+        "has": [
+          "function snapshot("
+        ]
+      },
+      {
+        "at": "src/acquisition.jl",
+        "has": [
+          "\"display-message\""
+        ],
+        "within": "_verify_row_codec"
+      },
+      {
+        "at": "src/acquisition.jl:425"
+      },
+      {
+        "at": "src/control_io.jl:238",
+        "through": 266,
+        "has": [
+          "function snapshot("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.capture_bytes",
+    "command": "list-buffers",
+    "scope": null,
+    "when": "on a ControlConnection",
+    "receiver": "ControlConnection",
+    "evidence": [
+      {
+        "at": "src/control_io.jl:84",
+        "through": 164,
+        "has": [
+          "function capture_bytes("
+        ]
+      },
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "\"list-buffers\","
+        ]
+      },
+      {
+        "at": "src/control_io.jl:112"
+      },
+      {
+        "at": "src/pane_io.jl:99",
+        "through": 121,
+        "has": [
+          "function capture_bytes("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.save_buffer",
+    "command": "list-buffers",
+    "scope": null,
+    "when": "on a ControlConnection",
+    "receiver": "ControlConnection",
+    "evidence": [
+      {
+        "at": "src/control_buffers.jl:85",
+        "through": 116,
+        "has": [
+          "function save_buffer("
+        ]
+      },
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "\"list-buffers\","
+        ]
+      },
+      {
+        "at": "src/control_buffers.jl:96"
+      },
+      {
+        "at": "src/pane_io.jl:242",
+        "through": 258,
+        "has": [
+          "function save_buffer("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.capture_bytes",
+    "command": "save-buffer",
+    "scope": null,
+    "when": "on a ControlConnection",
+    "receiver": "ControlConnection",
+    "evidence": [
+      {
+        "at": "src/control_io.jl:84",
+        "through": 164,
+        "has": [
+          "function capture_bytes("
+        ]
+      },
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "\"save-buffer\""
+        ]
+      },
+      {
+        "at": "src/pane_io.jl:99",
+        "through": 121,
+        "has": [
+          "function capture_bytes("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.get_environment",
+    "command": "show-environment",
+    "scope": null,
+    "when": "on a Server",
+    "receiver": "Server",
+    "evidence": [
+      {
+        "at": "src/configuration.jl:828",
+        "through": 844,
+        "has": [
+          "function get_environment("
+        ]
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_operation_command(context, \"show-environment\","
+        ]
+      },
+      {
+        "at": "src/configuration.jl:838"
+      },
+      {
+        "at": "src/control_options.jl:405",
+        "through": 421,
+        "has": [
+          "function get_environment("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.snapshot",
+    "command": "list-clients",
+    "scope": null,
+    "when": "a session exists",
+    "evidence": [
+      {
+        "at": "src/acquisition.jl:172",
+        "has": [
+          "isempty(ss)"
+        ]
+      },
+      {
+        "at": "src/acquisition.jl",
+        "has": [
+          "\"list-clients\""
+        ]
+      },
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "isempty(ss)",
+          "\"list-clients\""
+        ]
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.wait_for_text",
+    "command": "run-shell",
+    "scope": null,
+    "when": "on a Server or ScreenWatch, not a stream",
+    "evidence": [
+      {
+        "at": "src/screen_wait.jl",
+        "has": [
+          "\"run-shell\","
+        ],
+        "within": "_screen_read"
+      },
+      {
+        "at": "src/screen_wait.jl",
+        "has": [
+          "read = _screen_read(screen)"
+        ],
+        "within": "wait_for_text"
+      },
+      {
+        "at": "src/waits.jl",
+        "has": [
+          "_wait_for_output("
+        ],
+        "within": "wait_for_text"
+      }
+    ]
+  }
+]

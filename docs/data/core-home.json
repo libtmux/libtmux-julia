@@ -1,0 +1,21 @@
+{
+  "objects": {
+    "server": "LibTmux.Server",
+    "session": "LibTmux.SessionSnapshot",
+    "window": "LibTmux.WindowSnapshot",
+    "pane": "LibTmux.PaneSnapshot"
+  },
+  "capabilities": {
+    "objects": "LibTmux.PaneSnapshot",
+    "ids": "LibTmux.TmuxID",
+    "queries": "LibTmux.PaneWhere",
+    "errors": "LibTmux.LibTmuxError",
+    "traversal": "LibTmux.panes",
+    "version-gate": "LibTmux.UnsupportedCapability",
+    "argv": "LibTmux.TmuxCommand",
+    "servers": "LibTmux.open_server",
+    "send-keys": "LibTmux.send_keys",
+    "control-mode": "LibTmux.open_control",
+    "capture": "LibTmux.capture_pane"
+  }
+}

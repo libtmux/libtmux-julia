@@ -1,0 +1,116 @@
+schema = 1
+
+[ports.julia]
+projectName = "LibTmux.jl"
+logoLanguage = "julia"
+shortName = "Julia"
+name = "Julia"
+language = "Julia"
+packageName = "LibTmux"
+repo = "libtmux/libtmux-julia"
+checkout = "~/work/libtmux/libtmux-julia"
+worktree = "~/work/libtmux/libtmux-julia-docs-site"
+tagGrammar = "semver"
+renderer = "astro"
+generator = "Julia syntax, native methods and documentation"
+workspaceCli = "libtmux-workspace load"
+workspaceCliAvailability = "local"
+installNote = "Requires Julia 1.13.1 and tmux 3.3a or newer. JSON layouts require tmux 3.8. Companion packages install from the same revision as the core."
+
+[ports.julia.docsDispatch]
+workflow = "docs.yml"
+
+[ports.julia.source]
+path = "src"
+ref = "master"
+
+[ports.julia.productDescriptions]
+workspace = "Read and plan tmuxp-style workspaces, then load them with LibTmuxWorkspace or its CLI."
+mcp = "Run LibTmuxMCP to expose tmux tools to an MCP client."
+
+[[ports.julia.packages]]
+id = "workspace"
+name = "LibTmuxWorkspace"
+require = "LibTmuxWorkspace"
+executable = "libtmux-workspace"
+
+[ports.julia.packages.source]
+path = "packages/LibTmuxWorkspace"
+ref = "master"
+
+[[ports.julia.packages.installs]]
+label = "Pkg (Git)"
+target = "Julia REPL"
+lang = "julia"
+code = '''
+using Pkg
+Pkg.activate(".")
+repo = "https://github.com/libtmux/libtmux-julia.git"
+ref = {revision}
+Pkg.add([
+    PackageSpec(url=repo, rev=ref),
+    PackageSpec(url=repo, rev=ref, subdir="packages/LibTmuxWorkspace"),
+])'''
+note = "Run in Julia. Neither package is registered in General, so this installs from Git. Add the core and workspace packages in one call so both use the same revision."
+
+[[ports.julia.packages]]
+id = "mcp"
+name = "LibTmuxMCP"
+require = "LibTmuxMCP"
+executable = "libtmux-mcp"
+
+[ports.julia.packages.source]
+path = "packages/LibTmuxMCP"
+ref = "master"
+
+[[ports.julia.packages.installs]]
+label = "Pkg (Git)"
+target = "Julia REPL"
+lang = "julia"
+code = '''
+using Pkg
+Pkg.activate(".")
+repo = "https://github.com/libtmux/libtmux-julia.git"
+ref = {revision}
+Pkg.add([
+    PackageSpec(url=repo, rev=ref),
+    PackageSpec(url=repo, rev=ref, subdir="packages/LibTmuxMCP"),
+])'''
+note = "Run in Julia. Neither package is registered in General, so this installs from Git. Add the core and MCP packages in one call so both use the same revision."
+
+[[ports.julia.installs]]
+label = "Pkg (Git)"
+target = "Julia REPL"
+lang = "julia"
+code = '''
+using Pkg
+Pkg.activate(".")
+Pkg.add(PackageSpec(
+    url="https://github.com/libtmux/libtmux-julia.git",
+    rev={revision},
+))'''
+note = "Run in Julia with tmux on PATH. The package is not registered in General, so this installs from Git; Manifest.toml records the package tree hash."
+
+[ports.julia.initProject]
+code = '''
+using Pkg
+Pkg.activate(".")'''
+lang = "julia"
+
+[ports.julia.installForms.release]
+code = '''
+using Pkg
+Pkg.add(PackageSpec(url="https://github.com/libtmux/libtmux-julia.git", rev="master"))'''
+lang = "julia"
+
+[ports.julia.installForms.prerelease]
+code = '''
+using Pkg
+Pkg.add(PackageSpec(url="https://github.com/libtmux/libtmux-julia.git", rev="master"))'''
+lang = "julia"
+
+[ports.julia.installForms.git]
+code = '''
+using Pkg
+Pkg.add(PackageSpec(url="https://github.com/libtmux/libtmux-julia.git", rev="master"))'''
+lang = "julia"
