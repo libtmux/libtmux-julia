@@ -1,0 +1,62 @@
+{
+  "workspace": {
+    "repo": "libtmux/libtmux-julia",
+    "revision": "24090035e9586e6664e2179429dffb35240a42a8",
+    "verbs": [
+      "load",
+      "freeze"
+    ],
+    "formats": [
+      "YAML",
+      "JSON"
+    ],
+    "checks": [
+      {
+        "path": "packages/LibTmuxWorkspace/src/cli.jl",
+        "find": [
+          {
+            "text": "Usage: libtmux-workspace <validate|plan|load|freeze>",
+            "line": 4
+          }
+        ],
+        "absent": [
+          "convert"
+        ]
+      },
+      {
+        "path": "packages/LibTmuxWorkspace/src/parser.jl",
+        "find": [
+          {
+            "text": "extension in (\".yaml\", \".yml\") ? :yaml :",
+            "line": 158
+          },
+          {
+            "text": "extension == \".json\" ? :json :",
+            "line": 159
+          }
+        ],
+        "absent": []
+      }
+    ]
+  },
+  "mcp": {
+    "repo": "libtmux/libtmux-julia",
+    "revision": "24090035e9586e6664e2179429dffb35240a42a8",
+    "sdk": {
+      "name": "ModelContextProtocol.jl",
+      "href": "https://github.com/JuliaSMLM/ModelContextProtocol.jl"
+    },
+    "checks": [
+      {
+        "path": "packages/LibTmuxMCP/Project.toml",
+        "find": [
+          {
+            "text": "ModelContextProtocol =",
+            "line": 11
+          }
+        ],
+        "absent": []
+      }
+    ]
+  }
+}

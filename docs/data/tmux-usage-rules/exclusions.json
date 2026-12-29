@@ -1,0 +1,26 @@
+[
+  {
+    "port": "julia",
+    "names": [
+      "open_control"
+    ],
+    "commands": [
+      "wait-for"
+    ],
+    "why": "The connection releases a wait-for signal from its cleanup worker, in the :release phase, and not as part of opening it.",
+    "evidence": [
+      {
+        "at": "src/control.jl",
+        "has": [
+          "phase === :release"
+        ]
+      },
+      {
+        "at": "src/control.jl:1027",
+        "has": [
+          "\"wait-for\""
+        ]
+      }
+    ]
+  }
+]

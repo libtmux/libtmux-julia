@@ -1,0 +1,1020 @@
+{
+  "commands": [
+    "attach-session",
+    "bind-key",
+    "break-pane",
+    "capture-pane",
+    "choose-buffer",
+    "choose-client",
+    "choose-tree",
+    "clear-history",
+    "clear-prompt-history",
+    "clock-mode",
+    "command-prompt",
+    "confirm-before",
+    "copy-mode",
+    "customize-mode",
+    "delete-buffer",
+    "detach-client",
+    "display-menu",
+    "display-message",
+    "display-panes",
+    "display-popup",
+    "find-window",
+    "has-session",
+    "if-shell",
+    "join-pane",
+    "kill-pane",
+    "kill-server",
+    "kill-session",
+    "kill-window",
+    "last-pane",
+    "last-window",
+    "link-window",
+    "list-buffers",
+    "list-clients",
+    "list-commands",
+    "list-keys",
+    "list-panes",
+    "list-sessions",
+    "list-windows",
+    "load-buffer",
+    "lock-client",
+    "lock-server",
+    "lock-session",
+    "move-pane",
+    "move-window",
+    "new-pane",
+    "new-session",
+    "new-window",
+    "next-layout",
+    "next-window",
+    "paste-buffer",
+    "pipe-pane",
+    "previous-layout",
+    "previous-window",
+    "refresh-client",
+    "rename-session",
+    "rename-window",
+    "resize-pane",
+    "resize-window",
+    "respawn-pane",
+    "respawn-window",
+    "rotate-window",
+    "run-shell",
+    "save-buffer",
+    "select-layout",
+    "select-pane",
+    "select-window",
+    "send-keys",
+    "send-prefix",
+    "server-access",
+    "set-buffer",
+    "set-environment",
+    "set-hook",
+    "set-option",
+    "set-window-option",
+    "show-buffer",
+    "show-environment",
+    "show-hooks",
+    "show-messages",
+    "show-options",
+    "show-prompt-history",
+    "show-window-options",
+    "source-file",
+    "split-window",
+    "start-server",
+    "suspend-client",
+    "swap-pane",
+    "swap-window",
+    "switch-client",
+    "unbind-key",
+    "unlink-window",
+    "wait-for"
+  ],
+  "port": "julia",
+  "repo": "libtmux/libtmux-julia",
+  "revision": "24090035e9586e6664e2179429dffb35240a42a8",
+  "schemaVersion": 1,
+  "symbols": {
+    "LibTmux.Base.wait": [
+      {
+        "command": "wait-for",
+        "evidence": [
+          "src/control.jl:928"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.break_pane": [
+      {
+        "command": "break-pane",
+        "evidence": [
+          "src/topology.jl:564"
+        ],
+        "scope": null
+      },
+      {
+        "command": "list-panes",
+        "evidence": [
+          "src/formats.jl:67",
+          "src/topology.jl:570"
+        ],
+        "scope": "window"
+      }
+    ],
+    "LibTmux.capture_bytes": [
+      {
+        "command": "capture-pane",
+        "evidence": [
+          "src/control_io.jl:124"
+        ],
+        "scope": null
+      },
+      {
+        "command": "delete-buffer",
+        "evidence": [
+          "src/control_io.jl:60",
+          "src/control_io.jl:150"
+        ],
+        "scope": null,
+        "when": "on a ControlConnection"
+      },
+      {
+        "command": "list-buffers",
+        "evidence": [
+          "src/control_io.jl:36",
+          "src/control_io.jl:112"
+        ],
+        "scope": null,
+        "when": "on a ControlConnection"
+      },
+      {
+        "command": "save-buffer",
+        "evidence": [
+          "src/control_io.jl:129"
+        ],
+        "scope": null,
+        "when": "on a ControlConnection"
+      }
+    ],
+    "LibTmux.capture_pane": [
+      {
+        "command": "capture-pane",
+        "evidence": [
+          "src/control_io.jl:101",
+          "src/control_io.jl:173",
+          "src/pane_io.jl:112",
+          "src/pane_io.jl:129"
+        ],
+        "reviewed": true,
+        "scope": null
+      }
+    ],
+    "LibTmux.clear_history": [
+      {
+        "command": "clear-history",
+        "evidence": [
+          "src/topology.jl:388"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.cycle_layout": [
+      {
+        "command": "next-layout",
+        "evidence": [
+          "src/topology.jl:448"
+        ],
+        "reviewed": true,
+        "scope": null,
+        "when": "direction is :next"
+      },
+      {
+        "command": "previous-layout",
+        "evidence": [
+          "src/topology.jl:448"
+        ],
+        "reviewed": true,
+        "scope": null,
+        "when": "direction is :previous"
+      }
+    ],
+    "LibTmux.delete_buffer": [
+      {
+        "command": "delete-buffer",
+        "evidence": [
+          "src/control_buffers.jl:122"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.detach_client": [
+      {
+        "command": "detach-client",
+        "evidence": [
+          "src/control_clients.jl:75"
+        ],
+        "scope": null
+      },
+      {
+        "command": "list-clients",
+        "evidence": [
+          "src/control_clients.jl:9",
+          "src/control_clients.jl:74"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.format_hints": [
+      {
+        "command": "display-message",
+        "evidence": [
+          "src/formats.jl:210"
+        ],
+        "scope": null
+      },
+      {
+        "command": "list-panes",
+        "evidence": [
+          "src/formats.jl:67",
+          "src/formats.jl:208"
+        ],
+        "scope": "window"
+      }
+    ],
+    "LibTmux.get_environment": [
+      {
+        "command": "show-environment",
+        "evidence": [
+          "src/configuration.jl:784",
+          "src/configuration.jl:838"
+        ],
+        "scope": null,
+        "when": "on a Server"
+      }
+    ],
+    "LibTmux.get_hook": [
+      {
+        "command": "show-options",
+        "evidence": [
+          "src/configuration.jl:206",
+          "src/configuration.jl:208",
+          "src/configuration.jl:653",
+          "src/configuration.jl:888",
+          "src/configuration.jl:924"
+        ],
+        "reviewed": true,
+        "scope": null
+      }
+    ],
+    "LibTmux.get_option": [
+      {
+        "command": "show-options",
+        "evidence": [
+          "src/configuration.jl:713",
+          "src/configuration.jl:742"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.kill_pane": [
+      {
+        "command": "kill-pane",
+        "evidence": [
+          "src/control_topology.jl:72"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.kill_server": [
+      {
+        "command": "kill-server",
+        "evidence": [
+          "src/operations.jl:353"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.kill_session": [
+      {
+        "command": "kill-session",
+        "evidence": [
+          "src/control_topology.jl:72"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.kill_window": [
+      {
+        "command": "kill-window",
+        "evidence": [
+          "src/control_topology.jl:72"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.link_window": [
+      {
+        "command": "link-window",
+        "evidence": [
+          "src/control_topology.jl:285"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.list_buffers": [
+      {
+        "command": "display-message",
+        "evidence": [
+          "src/acquisition.jl:72",
+          "src/pane_io.jl:35"
+        ],
+        "scope": null
+      },
+      {
+        "command": "list-buffers",
+        "evidence": [
+          "src/pane_io.jl:37"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.list_environment": [
+      {
+        "command": "show-environment",
+        "evidence": [
+          "src/configuration.jl:606",
+          "src/configuration.jl:638"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.list_hooks": [
+      {
+        "command": "list-commands",
+        "evidence": [
+          "src/configuration.jl:274",
+          "src/configuration.jl:536"
+        ],
+        "scope": null
+      },
+      {
+        "command": "show-options",
+        "evidence": [
+          "src/configuration.jl:309",
+          "src/configuration.jl:305",
+          "src/configuration.jl:312",
+          "src/configuration.jl:499",
+          "src/configuration.jl:538"
+        ],
+        "reviewed": true,
+        "scope": null
+      }
+    ],
+    "LibTmux.list_options": [
+      {
+        "command": "list-commands",
+        "evidence": [
+          "src/configuration.jl:274",
+          "src/configuration.jl:266"
+        ],
+        "scope": null
+      },
+      {
+        "command": "show-options",
+        "evidence": [
+          "src/configuration.jl:309",
+          "src/configuration.jl:305",
+          "src/configuration.jl:312",
+          "src/configuration.jl:474",
+          "src/configuration.jl:268"
+        ],
+        "reviewed": true,
+        "scope": null
+      }
+    ],
+    "LibTmux.load_buffer": [
+      {
+        "command": "display-message",
+        "evidence": [
+          "src/acquisition.jl:72",
+          "src/pane_io.jl:223"
+        ],
+        "scope": null,
+        "when": "on a Server"
+      },
+      {
+        "command": "list-buffers",
+        "evidence": [
+          "src/pane_io.jl:163",
+          "src/pane_io.jl:237"
+        ],
+        "scope": null
+      },
+      {
+        "command": "load-buffer",
+        "evidence": [
+          "src/control_buffers.jl:37",
+          "src/control_buffers.jl:71"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.move_pane": [
+      {
+        "command": "move-pane",
+        "evidence": [
+          "src/control_topology.jl:199"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.move_window": [
+      {
+        "command": "move-window",
+        "evidence": [
+          "src/control_topology.jl:285"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.new_session": [
+      {
+        "command": "new-session",
+        "evidence": [
+          "src/control_topology.jl:62"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.new_window": [
+      {
+        "command": "new-window",
+        "evidence": [
+          "src/control_operations.jl:115"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.observe_output": [
+      {
+        "command": "display-message",
+        "evidence": [
+          "src/observation.jl:512",
+          "src/observation.jl:611"
+        ],
+        "scope": null
+      },
+      {
+        "command": "list-windows",
+        "evidence": [
+          "src/observation.jl:526",
+          "src/observation.jl:611"
+        ],
+        "reviewed": true,
+        "scope": "session"
+      },
+      {
+        "command": "refresh-client",
+        "evidence": [
+          "src/observation.jl:567",
+          "src/observation.jl:615"
+        ],
+        "scope": null,
+        "when": "output is not yet enabled"
+      }
+    ],
+    "LibTmux.open_control": [
+      {
+        "command": "attach-session",
+        "evidence": [
+          "src/control.jl:670",
+          "src/control.jl:656",
+          "src/control.jl:1158"
+        ],
+        "reviewed": true,
+        "scope": null
+      },
+      {
+        "command": "if-shell",
+        "evidence": [
+          "src/control.jl:779",
+          "src/control.jl:1158"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.open_server": [
+      {
+        "command": "display-message",
+        "evidence": [
+          "src/lifecycle.jl:269",
+          "src/lifecycle.jl:426"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.paste_bytes": [
+      {
+        "command": "delete-buffer",
+        "evidence": [
+          "src/control_io.jl:60",
+          "src/control_buffers.jl:189"
+        ],
+        "scope": null
+      },
+      {
+        "command": "list-buffers",
+        "evidence": [
+          "src/pane_io.jl:163",
+          "src/pane_io.jl:330"
+        ],
+        "scope": null
+      },
+      {
+        "command": "list-commands",
+        "evidence": [
+          "src/control_buffers.jl:132",
+          "src/control_buffers.jl:174"
+        ],
+        "scope": null
+      },
+      {
+        "command": "load-buffer",
+        "evidence": [
+          "src/control_buffers.jl:37",
+          "src/control_buffers.jl:175"
+        ],
+        "scope": null
+      },
+      {
+        "command": "paste-buffer",
+        "evidence": [
+          "src/pane_io.jl:294",
+          "src/pane_io.jl:287",
+          "src/pane_io.jl:329",
+          "src/pane_io.jl:341",
+          "src/control_buffers.jl:178",
+          "src/control_buffers.jl:180",
+          "src/control_buffers.jl:150",
+          "src/control_buffers.jl:174"
+        ],
+        "reviewed": true,
+        "scope": null
+      }
+    ],
+    "LibTmux.pipe_pane": [
+      {
+        "command": "pipe-pane",
+        "evidence": [
+          "src/topology.jl:497"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.read_formats": [
+      {
+        "command": "list-panes",
+        "evidence": [
+          "src/control_formats.jl:19",
+          "src/control_formats.jl:56"
+        ],
+        "scope": "window"
+      }
+    ],
+    "LibTmux.remove_environment": [
+      {
+        "command": "set-environment",
+        "evidence": [
+          "src/control_configuration.jl:73",
+          "src/control_configuration.jl:66"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.rename_session": [
+      {
+        "command": "rename-session",
+        "evidence": [
+          "src/control_topology.jl:160"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.rename_window": [
+      {
+        "command": "rename-window",
+        "evidence": [
+          "src/control_topology.jl:160"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.render_format": [
+      {
+        "command": "list-panes",
+        "evidence": [
+          "src/formats.jl:67",
+          "src/formats.jl:177"
+        ],
+        "scope": "window"
+      }
+    ],
+    "LibTmux.resize_pane": [
+      {
+        "command": "resize-pane",
+        "evidence": [
+          "src/control_topology.jl:98",
+          "src/control_topology.jl:108"
+        ],
+        "reviewed": true,
+        "scope": null
+      }
+    ],
+    "LibTmux.resize_window": [
+      {
+        "command": "resize-window",
+        "evidence": [
+          "src/control_topology.jl:98",
+          "src/control_topology.jl:108"
+        ],
+        "reviewed": true,
+        "scope": null
+      }
+    ],
+    "LibTmux.respawn_pane": [
+      {
+        "command": "respawn-pane",
+        "evidence": [
+          "src/control_topology.jl:236"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.respawn_window": [
+      {
+        "command": "respawn-window",
+        "evidence": [
+          "src/control_topology.jl:236"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.rotate_panes": [
+      {
+        "command": "rotate-window",
+        "evidence": [
+          "src/topology.jl:432"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.save_buffer": [
+      {
+        "command": "list-buffers",
+        "evidence": [
+          "src/control_io.jl:36",
+          "src/control_buffers.jl:96"
+        ],
+        "scope": null,
+        "when": "on a ControlConnection"
+      },
+      {
+        "command": "save-buffer",
+        "evidence": [
+          "src/control_buffers.jl:100"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.select_layout": [
+      {
+        "command": "select-layout",
+        "evidence": [
+          "src/control_topology.jl:140"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.select_pane": [
+      {
+        "command": "select-pane",
+        "evidence": [
+          "src/control_topology.jl:94"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.select_window": [
+      {
+        "command": "select-window",
+        "evidence": [
+          "src/control_topology.jl:362"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.send_keys": [
+      {
+        "command": "send-keys",
+        "evidence": [
+          "src/control_operations.jl:197"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.set_environment": [
+      {
+        "command": "set-environment",
+        "evidence": [
+          "src/configuration.jl:860"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.set_hook": [
+      {
+        "command": "set-hook",
+        "evidence": [
+          "src/configuration.jl:963"
+        ],
+        "scope": null
+      },
+      {
+        "command": "show-options",
+        "evidence": [
+          "src/configuration.jl:206",
+          "src/configuration.jl:208",
+          "src/configuration.jl:653",
+          "src/configuration.jl:888",
+          "src/configuration.jl:962"
+        ],
+        "incidental": true,
+        "reviewed": true,
+        "scope": null,
+        "when": "on a Server"
+      }
+    ],
+    "LibTmux.set_option": [
+      {
+        "command": "set-option",
+        "evidence": [
+          "src/configuration.jl:765"
+        ],
+        "scope": null
+      },
+      {
+        "command": "show-options",
+        "evidence": [
+          "src/configuration.jl:206",
+          "src/configuration.jl:208",
+          "src/configuration.jl:653",
+          "src/configuration.jl:764"
+        ],
+        "incidental": true,
+        "reviewed": true,
+        "scope": null,
+        "when": "on a Server"
+      }
+    ],
+    "LibTmux.set_title": [
+      {
+        "command": "select-pane",
+        "evidence": [
+          "src/topology.jl:401"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.set_zoom": [
+      {
+        "command": "resize-pane",
+        "evidence": [
+          "src/topology.jl:419"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.snapshot": [
+      {
+        "command": "display-message",
+        "evidence": [
+          "src/acquisition.jl:72",
+          "src/acquisition.jl:425"
+        ],
+        "scope": null,
+        "when": "on a Server"
+      },
+      {
+        "command": "list-clients",
+        "evidence": [
+          "src/acquisition.jl:173",
+          "src/acquisition.jl:429"
+        ],
+        "scope": null,
+        "when": "a session exists"
+      },
+      {
+        "command": "list-panes",
+        "evidence": [
+          "src/acquisition.jl:163",
+          "src/acquisition.jl:169",
+          "src/acquisition.jl:160",
+          "src/acquisition.jl:429",
+          "src/control_io.jl:224",
+          "src/control.jl:543",
+          "src/control_io.jl:249"
+        ],
+        "reviewed": true,
+        "scope": "server",
+        "when": "a session exists"
+      },
+      {
+        "command": "list-sessions",
+        "evidence": [
+          "src/acquisition.jl:138",
+          "src/acquisition.jl:429"
+        ],
+        "scope": null
+      },
+      {
+        "command": "list-windows",
+        "evidence": [
+          "src/acquisition.jl:151",
+          "src/acquisition.jl:157",
+          "src/acquisition.jl:148",
+          "src/acquisition.jl:429",
+          "src/control_io.jl:223",
+          "src/control.jl:543",
+          "src/control_io.jl:249"
+        ],
+        "reviewed": true,
+        "scope": "server",
+        "when": "a session exists"
+      }
+    ],
+    "LibTmux.split_window": [
+      {
+        "command": "split-window",
+        "evidence": [
+          "src/control_operations.jl:167"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.subscribe_format": [
+      {
+        "command": "display-message",
+        "evidence": [
+          "src/observation.jl:512",
+          "src/observation.jl:654"
+        ],
+        "scope": null
+      },
+      {
+        "command": "refresh-client",
+        "evidence": [
+          "src/observation.jl:672"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.swap_pane": [
+      {
+        "command": "swap-pane",
+        "evidence": [
+          "src/control_topology.jl:213"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.swap_window": [
+      {
+        "command": "swap-window",
+        "evidence": [
+          "src/control_topology.jl:348"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.switch_client": [
+      {
+        "command": "list-clients",
+        "evidence": [
+          "src/control_clients.jl:9",
+          "src/control_clients.jl:51"
+        ],
+        "scope": null
+      },
+      {
+        "command": "switch-client",
+        "evidence": [
+          "src/control_clients.jl:54"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.unlink_window": [
+      {
+        "command": "unlink-window",
+        "evidence": [
+          "src/control_topology.jl:319"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.unset_environment": [
+      {
+        "command": "set-environment",
+        "evidence": [
+          "src/control_configuration.jl:73",
+          "src/control_configuration.jl:50"
+        ],
+        "scope": null
+      }
+    ],
+    "LibTmux.unset_hook": [
+      {
+        "command": "set-hook",
+        "evidence": [
+          "src/configuration.jl:971"
+        ],
+        "scope": null
+      },
+      {
+        "command": "show-options",
+        "evidence": [
+          "src/configuration.jl:206",
+          "src/configuration.jl:208",
+          "src/configuration.jl:653",
+          "src/configuration.jl:888",
+          "src/configuration.jl:970"
+        ],
+        "incidental": true,
+        "reviewed": true,
+        "scope": null,
+        "when": "on a Server"
+      }
+    ],
+    "LibTmux.unset_option": [
+      {
+        "command": "set-option",
+        "evidence": [
+          "src/configuration.jl:778"
+        ],
+        "scope": null
+      },
+      {
+        "command": "show-options",
+        "evidence": [
+          "src/configuration.jl:206",
+          "src/configuration.jl:208",
+          "src/configuration.jl:653",
+          "src/configuration.jl:777"
+        ],
+        "incidental": true,
+        "reviewed": true,
+        "scope": null,
+        "when": "on a Server"
+      }
+    ],
+    "LibTmux.wait_for_text": [
+      {
+        "command": "capture-pane",
+        "evidence": [
+          "src/screen_wait.jl:135",
+          "src/screen_wait.jl:357"
+        ],
+        "scope": null
+      },
+      {
+        "command": "run-shell",
+        "evidence": [
+          "src/screen_wait.jl:135",
+          "src/screen_wait.jl:357"
+        ],
+        "scope": null,
+        "when": "on a Server or ScreenWatch, not a stream"
+      }
+    ],
+    "LibTmux.watch_screen": [
+      {
+        "command": "capture-pane",
+        "evidence": [
+          "src/screen_wait.jl:135",
+          "src/screen_wait.jl:251"
+        ],
+        "scope": null
+      },
+      {
+        "command": "run-shell",
+        "evidence": [
+          "src/screen_wait.jl:135",
+          "src/screen_wait.jl:251"
+        ],
+        "scope": null
+      }
+    ]
+  }
+}
