@@ -202,8 +202,6 @@ jobs:
           julia --startup-file=no --project=scripts/check-release-tag scripts/check-release-tag/tests/runtests.jl
       - name: Test the process helper
         run: julia --startup-file=no scripts/owned-process/tests/runtests.jl
-      - name: Test the docs preview cleanup
-        run: julia --startup-file=no scripts/docs-preview-cleanup/tests/runtests.jl
       - name: Prepare and test the startup driver
         env:
           JULIA_DEPOT_PATH: ${{ env.MATRIX_STAGE }}/depot

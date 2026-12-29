@@ -1,98 +1,95 @@
 name: docs
 
-# Publishes this port's documentation to https://libtmux.org/julia/, which
-# describes master. A `v*` release tag builds the same pages from master
-# again, so their install commands name the new release.
-#
-# libtmux/docs builds and publishes the tree, through two reusable workflows
-# pinned to one commit: port-docs.yml builds it from this repository's source,
-# and reusable-deploy.yml publishes it. Bump both pins together.
+# Publishes https://libtmux.org/julia/. A push to master publishes, and so
+# does a release tag, so that the install commands name the new release. Both
+# build the newest master, so a run that a newer one replaces in the queue
+# loses nothing. A pull request is built and checked, never published.
 
 on:
-  pull_request:
   push:
     branches: [master]
     tags: ['v*']
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'ext/**'
+      - 'packages/*/src/**'
+      - 'packages/*/Project.toml'
+      - 'docs/**'
+      - 'examples/**'
+      - 'README.md'
+      - 'Project.toml'
+      - '.tool-versions'
+      - '.github/workflows/docs.yml'
   workflow_dispatch:
     inputs:
-      source-ref:
-        description: Exact source ref to build
-        required: true
-        default: master
       publish:
-        description: Publish after the exact build passes
-        required: true
+        description: Publish after the build and its checks pass
         type: boolean
         default: false
 
 permissions:
   contents: read
 
-# Cancel superseded PR builds while letting non-PR builds finish; only
-# publish jobs serialize per target folder.
 concurrency:
-  group: docs-build-${{ github.repository }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
+  group: docs-${{ (github.event_name == 'push' || inputs.publish) && 'publish' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
-    runs-on: ubuntu-slim
-    outputs:
-      run: ${{ steps.filter.outputs.run }}
-    steps:
-      - if: github.event_name == 'pull_request'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - id: filter
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed=$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
-          if [[ -z "$changed" ]] || grep -Eq '^(src/|ext/|packages/[^/]+/src/|packages/[^/]+/Project\.toml$|docs/|examples/|README\.md$|Project\.toml$|\.tool-versions$|\.github/workflows/docs\.yml$)' <<< "$changed"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
-  # The shared identity uses github.sha, the tested PR merge commit. Only
-  # same-repository PRs publish; fork PRs run the build without publishing.
-  build:
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
-    uses: libtmux/docs/.github/workflows/port-docs.yml@3aace0ad568ec580a8ca81f0154f75dec6ed4c26
-    with:
-      port: julia
-      publish-previews: true
-      source-ref: ${{ inputs.source-ref }}
-      publish: ${{ inputs.publish == true }}
-
-  publish:
-    needs: build
-    if: needs.build.outputs.should-publish == 'true'
-    concurrency:
-      group: docs-deploy-${{ github.repository }}-${{ matrix.kind == 'pr' && matrix.version || 'published' }}
-      queue: max
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: ${{ (github.event_name == 'push' || inputs.publish) && 'docs' || '' }}
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@3aace0ad568ec580a8ca81f0154f75dec6ed4c26
-    with:
-      path-prefix: ${{ matrix.tree }}
-      artifact: docs-julia-${{ matrix.version }}
-      version-kind: ${{ matrix.kind }}
-      require-current-pr: true
-      port: julia
-      version: ${{ matrix.version }}
-      environment: ${{ matrix.kind == 'pr' && 'docs-preview' || 'docs' }}
-    secrets:
-      role-arn: ${{ secrets[matrix.kind == 'pr' && 'LIBTMUX_DOCS_PREVIEW_ROLE_ARN' || 'LIBTMUX_DOCS_ROLE_ARN'] }}
-      bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ (github.event_name == 'push' || inputs.publish) && 'master' || '' }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          version: 3.7c
+      - id: pins
+        run: |
+          echo "julia=$(awk '$1 == "julia" { print $2 }' .tool-versions)" >> "$GITHUB_OUTPUT"
+      - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
+        with:
+          version: ${{ steps.pins.outputs.julia }}
+      # docs/Project.toml without Documenter, which the export does not use.
+      - name: Prepare the export's environment
+        run: |
+          project=$RUNNER_TEMP/julia-docs
+          mkdir "$project"
+          {
+            echo "JULIA_DEPOT_PATH=$RUNNER_TEMP/julia-docs-depot"
+            echo 'JULIA_LOAD_PATH=@:@stdlib'
+            echo 'JULIA_PKG_PRECOMPILE_AUTO=0'
+            echo "LIBTMUX_DOCS_JULIA_PROJECT=$project"
+          } | tee -a "$GITHUB_ENV" > "$RUNNER_TEMP/julia.env"
+          set -a && . "$RUNNER_TEMP/julia.env" && set +a
+          julia --startup-file=no --project="$project" -e '
+            using Pkg, TOML
+            project, source = abspath.(ARGS)
+            definition = TOML.parsefile(joinpath(source, "docs", "Project.toml"))
+            delete!(definition["deps"], "Documenter")
+            delete!(definition["compat"], "Documenter")
+            definition["sources"] = Dict(
+                "LibTmux" => Dict("path" => source),
+                "LibTmuxMCP" => Dict("path" => joinpath(source, "packages", "LibTmuxMCP")),
+                "LibTmuxWorkspace" => Dict("path" => joinpath(source, "packages", "LibTmuxWorkspace")))
+            open(io -> TOML.print(io, definition), joinpath(project, "Project.toml"), "w")
+            Pkg.activate(project)
+            Pkg.instantiate()
+            Pkg.precompile()
+          ' "$project" "$PWD"
+      - uses: libtmux/docs@0823b0fcc9ff396f3eae6122577af058f2b835f5
+        with:
+          port: julia
+          prepare: |
+            julia --startup-file=no --project="$LIBTMUX_DOCS_JULIA_PROJECT" docs/export-api.jl "$PWD/docs/build/api.json"
+          publish: ${{ github.event_name == 'push' || inputs.publish == true }}
+          role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
+          bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
