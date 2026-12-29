@@ -207,11 +207,7 @@ function _make_cell(tmux, julia, threads, suites, release)
     )
 end
 
-const DOCS_WORKFLOW_ONLY = (
-    ".github/workflows/docs.yml",
-    ".github/workflows/docs-preview-cleanup.yml",
-    ".github/social-preview.png",
-)
+const DOCS_WORKFLOW_ONLY = (".github/workflows/docs.yml", ".github/social-preview.png")
 
 is_docs_workflow_only(path) =
     path in DOCS_WORKFLOW_ONLY || startswith(path, ".github/ISSUE_TEMPLATE/")

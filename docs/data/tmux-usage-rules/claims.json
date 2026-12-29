@@ -1,0 +1,627 @@
+[
+  {
+    "port": "julia",
+    "symbol": "LibTmux.snapshot",
+    "command": "list-windows",
+    "scope": "server",
+    "when": "a session exists",
+    "evidence": [
+      {
+        "at": "src/acquisition.jl",
+        "has": [
+          "\"list-windows\""
+        ],
+        "within": "_capture_graph_rows"
+      },
+      {
+        "at": "src/acquisition.jl:157",
+        "has": [
+          "args=(\"-a\",)"
+        ]
+      },
+      {
+        "at": "src/acquisition.jl:148",
+        "has": [
+          "isempty(ss)"
+        ]
+      },
+      {
+        "at": "src/acquisition.jl",
+        "has": [
+          "captured = _capture_graph_rows(server, started,"
+        ],
+        "in": "LibTmux.snapshot"
+      },
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "isempty(ss)",
+          "rows(\"list-windows\""
+        ]
+      },
+      {
+        "at": "src/control.jl",
+        "has": [
+          "push!(argv, \"-a\")"
+        ]
+      },
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "captured = _capture_graph_rows(connection, started,"
+        ],
+        "in": "LibTmux.snapshot"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.snapshot",
+    "command": "list-panes",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "src/acquisition.jl",
+        "has": [
+          "\"list-panes\""
+        ],
+        "within": "_capture_graph_rows"
+      },
+      {
+        "at": "src/acquisition.jl:169",
+        "has": [
+          "args=(\"-a\",)"
+        ]
+      },
+      {
+        "at": "src/acquisition.jl:160",
+        "has": [
+          "isempty(ss)"
+        ]
+      },
+      {
+        "at": "src/acquisition.jl",
+        "has": [
+          "captured = _capture_graph_rows(server, started,"
+        ],
+        "in": "LibTmux.snapshot"
+      },
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "isempty(ss)",
+          "rows(\"list-panes\""
+        ]
+      },
+      {
+        "at": "src/control.jl",
+        "has": [
+          "push!(argv, \"-a\")"
+        ]
+      },
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "captured = _capture_graph_rows(connection, started,"
+        ],
+        "in": "LibTmux.snapshot"
+      }
+    ],
+    "when": "a session exists"
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.capture_pane",
+    "command": "capture-pane",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "\"capture-pane\""
+        ]
+      },
+      {
+        "at": "src/control_io.jl",
+        "has": [
+          "capture_bytes("
+        ],
+        "in": "LibTmux.capture_pane"
+      },
+      {
+        "at": "src/pane_io.jl",
+        "has": [
+          "\"capture-pane\""
+        ]
+      },
+      {
+        "at": "src/pane_io.jl",
+        "has": [
+          "capture_bytes(server"
+        ],
+        "in": "LibTmux.capture_pane"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.resize_pane",
+    "command": "resize-pane",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "src/control_topology.jl",
+        "has": [
+          "\"resize-pane\""
+        ]
+      },
+      {
+        "at": "src/control_topology.jl",
+        "has": [
+          "_control_topology_effect(context, args)"
+        ],
+        "in": "LibTmux.resize_pane"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.resize_window",
+    "command": "resize-window",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "src/control_topology.jl",
+        "has": [
+          "\"resize-window\""
+        ]
+      },
+      {
+        "at": "src/control_topology.jl",
+        "has": [
+          "_control_topology_effect(context, args)"
+        ],
+        "in": "LibTmux.resize_window"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.paste_bytes",
+    "command": "paste-buffer",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "src/pane_io.jl",
+        "has": [
+          "args = [\"paste-buffer\""
+        ]
+      },
+      {
+        "at": "src/pane_io.jl",
+        "has": [
+          "_paste_flags(usage, pane, bracketed)"
+        ],
+        "within": "_paste_args"
+      },
+      {
+        "at": "src/pane_io.jl",
+        "has": [
+          "_paste_args(context, pane, bracketed)"
+        ],
+        "within": "paste_bytes"
+      },
+      {
+        "at": "src/pane_io.jl:341",
+        "has": [
+          "_operation_command(",
+          "args..."
+        ],
+        "span": 4,
+        "in": "LibTmux.paste_bytes"
+      },
+      {
+        "at": "src/control_buffers.jl",
+        "has": [
+          "_control_effect("
+        ],
+        "within": "paste_bytes"
+      },
+      {
+        "at": "src/control_buffers.jl",
+        "has": [
+          "[args..."
+        ]
+      },
+      {
+        "at": "src/control_buffers.jl",
+        "has": [
+          "_paste_flags("
+        ]
+      },
+      {
+        "at": "src/control_buffers.jl",
+        "has": [
+          "_control_paste_args("
+        ],
+        "in": "LibTmux.paste_bytes"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.open_control",
+    "command": "attach-session",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "src/control.jl",
+        "has": [
+          "run("
+        ]
+      },
+      {
+        "at": "src/control.jl",
+        "has": [
+          "\"attach-session\""
+        ]
+      },
+      {
+        "at": "src/control.jl",
+        "has": [
+          "_open_control_lane(server,"
+        ],
+        "in": "LibTmux.open_control"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.set_option",
+    "command": "show-options",
+    "scope": null,
+    "incidental": true,
+    "when": "on a Server",
+    "evidence": [
+      {
+        "at": "src/configuration.jl:206",
+        "has": [
+          "\"show-options\""
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_operation_command(context, args...;"
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_rows(context, scope, name)"
+        ]
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_option_rows(context, scope, args.name)"
+        ],
+        "in": "LibTmux.set_option"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.unset_option",
+    "command": "show-options",
+    "scope": null,
+    "incidental": true,
+    "when": "on a Server",
+    "evidence": [
+      {
+        "at": "src/configuration.jl:206",
+        "has": [
+          "\"show-options\""
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_operation_command(context, args...;"
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_rows(context, scope, name)"
+        ]
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_option_rows(context, scope, args.name)"
+        ],
+        "in": "LibTmux.unset_option"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.set_hook",
+    "command": "show-options",
+    "scope": null,
+    "incidental": true,
+    "when": "on a Server",
+    "evidence": [
+      {
+        "at": "src/configuration.jl:206",
+        "has": [
+          "\"show-options\""
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_operation_command(context, args...;"
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_rows(context, scope, name)"
+        ]
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_option_rows(context, scope, name)"
+        ],
+        "within": "_configuration_hook_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_hook_rows(context, scope, args.name)"
+        ],
+        "in": "LibTmux.set_hook"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.unset_hook",
+    "command": "show-options",
+    "scope": null,
+    "incidental": true,
+    "when": "on a Server",
+    "evidence": [
+      {
+        "at": "src/configuration.jl:206",
+        "has": [
+          "\"show-options\""
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_operation_command(context, args...;"
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_rows(context, scope, name)"
+        ]
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_option_rows(context, scope, name)"
+        ],
+        "within": "_configuration_hook_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_hook_rows(context, scope, args.name)"
+        ],
+        "in": "LibTmux.unset_hook"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.observe_output",
+    "command": "list-windows",
+    "scope": "session",
+    "evidence": [
+      {
+        "at": "src/observation.jl",
+        "has": [
+          "_control_rows(",
+          "\"list-windows\""
+        ],
+        "span": 4
+      },
+      {
+        "at": "src/observation.jl",
+        "has": [
+          "= _observation_target(connection, pane, started, timeout, cancel)"
+        ],
+        "in": "LibTmux.observe_output"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.get_hook",
+    "command": "show-options",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "src/configuration.jl:206",
+        "has": [
+          "\"show-options\""
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_operation_command(context, args...;"
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_rows(context, scope, name)"
+        ]
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_option_rows(context, scope, name)"
+        ],
+        "within": "_configuration_hook_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_hook_rows(context, scope, args.name)"
+        ],
+        "in": "LibTmux.get_hook"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.list_options",
+    "command": "show-options",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "reply = _operation_command(context, args...; max_output_bytes=max_bytes)"
+        ],
+        "within": "capture"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "args = [\"show-options\", \"-A\"]"
+        ],
+        "within": "capture"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "rows = capture(true)"
+        ],
+        "within": "_configuration_inventory"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "rows = first(_configuration_inventory(context, scope, max_bytes))"
+        ],
+        "within": "_configuration_inventory_options"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "rows = _configuration_inventory_options(context, scope, inherit, max_bytes)"
+        ],
+        "in": "LibTmux.list_options"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.list_hooks",
+    "command": "show-options",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "reply = _operation_command(context, args...; max_output_bytes=max_bytes)"
+        ],
+        "within": "capture"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "args = [\"show-options\", \"-A\"]"
+        ],
+        "within": "capture"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "rows = capture(true)"
+        ],
+        "within": "_configuration_inventory"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "rows = last(_configuration_inventory(context, scope, max_bytes))"
+        ],
+        "within": "_configuration_inventory_hooks"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "rows = _configuration_inventory_hooks(context, scope, inherit, max_bytes)"
+        ],
+        "in": "LibTmux.list_hooks"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.cycle_layout",
+    "command": "next-layout",
+    "scope": null,
+    "when": "direction is :next",
+    "evidence": [
+      {
+        "at": "src/topology.jl",
+        "has": [
+          "_maintenance_command(",
+          "\"next-layout\""
+        ],
+        "span": 3,
+        "in": "LibTmux.cycle_layout"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "symbol": "LibTmux.cycle_layout",
+    "command": "previous-layout",
+    "scope": null,
+    "when": "direction is :previous",
+    "evidence": [
+      {
+        "at": "src/topology.jl",
+        "has": [
+          "_maintenance_command(",
+          "\"previous-layout\""
+        ],
+        "span": 3,
+        "in": "LibTmux.cycle_layout"
+      }
+    ]
+  }
+]

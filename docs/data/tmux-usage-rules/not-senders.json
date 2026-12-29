@@ -1,0 +1,85 @@
+[
+  {
+    "port": "julia",
+    "names": [
+      "get_hook"
+    ],
+    "commands": [
+      "show-hooks"
+    ],
+    "kind": "other-command",
+    "why": "get_hook reads a hook's command array with show-options -H, and sends no show-hooks.",
+    "evidence": [
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "[\"show-options\", \"-A\", \"-H\""
+        ],
+        "within": "_configuration_rows"
+      },
+      {
+        "at": "src/configuration.jl",
+        "has": [
+          "_configuration_hook_rows("
+        ],
+        "within": "get_hook"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "names": [
+      "clear_history"
+    ],
+    "commands": [
+      "clear-prompt-history"
+    ],
+    "kind": "other-command",
+    "why": "clear_history sends clear-history; clear-prompt-history is a different command.",
+    "evidence": [
+      {
+        "at": "src/topology.jl",
+        "has": [
+          "_maintenance_command(context, [\"clear-history\","
+        ],
+        "within": "clear_history"
+      }
+    ]
+  },
+  {
+    "port": "julia",
+    "names": [
+      "wait_for",
+      "wait_for_quiet",
+      "wait_for_text"
+    ],
+    "commands": [
+      "wait-for"
+    ],
+    "kind": "no-send",
+    "why": "These wait for pane output read from an ObservationStream or for text on a polled screen; none sends tmux's wait-for.",
+    "evidence": [
+      {
+        "at": "src/waits.jl",
+        "has": [
+          "_wait_for_output(predicate, stream, :predicate; kwargs...)"
+        ],
+        "within": "wait_for"
+      },
+      {
+        "at": "src/waits.jl",
+        "has": [
+          "decoder = _output_wait_decoder(stream, invalid)"
+        ],
+        "within": "wait_for_quiet"
+      },
+      {
+        "at": "src/screen_wait.jl",
+        "has": [
+          "read = _screen_read(screen)"
+        ],
+        "within": "wait_for_text"
+      }
+    ]
+  }
+]

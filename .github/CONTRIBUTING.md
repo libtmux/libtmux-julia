@@ -311,34 +311,27 @@ or establish website rendering or publication.
 
 The Linux Julia 1.13 matrix job runs both commands with its prepared tool
 environment, offline, and saves the `julia-docs-api` CI artifact. It reuses
-the existing dependency preparation. Website previews and publication use
-the shared documentation workflow and record their own source and tooling
-provenance.
+the existing dependency preparation. The website builds its own copy.
 
 ## Website publication
 
-The [docs workflow](workflows/docs.yml) builds the selected source with the
-shared libtmux.org workflow. Keep its build and publisher references pinned
-to the same full commit in `libtmux/docs`. The native exporter comes from the
-calling workflow's tested commit; its provenance stays separate from the
-selected source revision.
+The [docs workflow](workflows/docs.yml) builds these docs with the
+`libtmux/docs` action, pinned to a full commit, and publishes them at
+[libtmux.org/julia](https://libtmux.org/julia/). A push to `master`
+publishes, and so does a `v*` release tag, so that the install commands
+name the new release. Both build the newest `master`. A pull request is
+built and checked, never published.
 
-The site holds one copy of these docs, at
-[libtmux.org/julia](https://libtmux.org/julia/), and it describes `master`. A
-`master` push publishes it. A `v*` release tag builds the same pages from
-`master` again, so their install commands name the new release.
-Same-repository pull requests publish `/pr-julia-N/` from the tested merge
-commit. Before publishing, the workflow checks that the PR is still
-open in this repository and its current head and merge match the tested
-revision. Fork pull requests build without publishing. Closing a pull
-request deletes only its preview prefix, after confirming it is still
-closed. Cleanup shares the build and publication queue; rerunning an old
-closed event cannot delete a reopened PR's preview.
+To check another branch without publishing it, run the workflow there:
 
-To build another revision, dispatch `docs.yml` from `master` with its
-`source-ref`. Leave `publish` false for a build-only check: publishing
-replaces the site's one copy. Inspect the build provenance and hosted page
-after publishing; a successful native export alone is not publication proof.
+```console
+$ gh workflow run docs.yml --ref BRANCH
+```
+
+The site holds one copy of these docs, and each publication replaces it.
+Only `master` and release tags can use the `docs` environment, which holds
+the publishing role. After a publication, read `build-provenance.json` at
+that address: it names the commit the pages were built from.
 
 ## Manual and examples
 

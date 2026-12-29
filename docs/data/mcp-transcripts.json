@@ -1,0 +1,1838 @@
+{
+  "generated": "scripts/gen-mcp-transcript.mjs",
+  "repo": "libtmux/libtmux-julia",
+  "revision": "24090035e9586e6664e2179429dffb35240a42a8",
+  "sandbox": {
+    "tmux": "tmux 3.7c",
+    "pytest": "pytest 9.2.0",
+    "project": [
+      "test_example.py",
+      "checks.log"
+    ],
+    "expected": [
+      "2 passed",
+      "checks finished"
+    ],
+    "rewritten": {
+      "projectDirectory": "/home/user/project",
+      "generation": "3f9a1c",
+      "generationListedBy": "create_session",
+      "generationRefusedAs": "stale_target"
+    }
+  },
+  "serverInfo": {
+    "version": "0.1.2-alpha.1",
+    "name": "libtmux"
+  },
+  "contracts": {
+    "create_session": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "description": "Executable and argv; no shell expansion",
+            "items": {
+              "description": "Valid UTF-8; at most 1024 bytes",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "type": "array"
+          },
+          "name": {
+            "description": "Valid UTF-8; at most 64 bytes",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "command"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "completed": {
+                "type": "boolean"
+              },
+              "generation": {
+                "type": "string"
+              },
+              "ownership": {
+                "const": "application"
+              },
+              "panes": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "generation": {
+                      "description": "Opaque generation from list_panes",
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "paneId": {
+                      "description": "Valid UTF-8; at most 64 bytes",
+                      "maxLength": 64,
+                      "pattern": "^%(0|[1-9][0-9]*)$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "paneId",
+                    "generation"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 256,
+                "type": "array"
+              },
+              "sessionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "completed",
+              "panes",
+              "sessionId",
+              "generation",
+              "ownership"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "error": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "effects": {
+                    "enum": [
+                      "none",
+                      "possible"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "output": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "effects",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    "send_keys": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "description": "Valid UTF-8; at most 1024 bytes",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "literal": {
+            "default": false,
+            "type": "boolean"
+          },
+          "target": {
+            "additionalProperties": false,
+            "description": "Explicit captured target; omission requires a configured caller pane",
+            "properties": {
+              "generation": {
+                "description": "Opaque generation from list_panes",
+                "maxLength": 128,
+                "type": "string"
+              },
+              "paneId": {
+                "description": "Valid UTF-8; at most 64 bytes",
+                "maxLength": 64,
+                "pattern": "^%(0|[1-9][0-9]*)$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "paneId",
+              "generation"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "target",
+          "keys"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "completed": {
+                "type": "boolean"
+              },
+              "generationGuarantee": {
+                "type": "string"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "generation": {
+                    "description": "Opaque generation from list_panes",
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "paneId": {
+                    "description": "Valid UTF-8; at most 64 bytes",
+                    "maxLength": 64,
+                    "pattern": "^%(0|[1-9][0-9]*)$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "paneId",
+                  "generation"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "completed",
+              "generationGuarantee",
+              "target"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "error": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "effects": {
+                    "enum": [
+                      "none",
+                      "possible"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "output": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "effects",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    "list_panes": {
+      "inputSchema": {
+        "$defs": {
+          "criteriaNode": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "items": {
+                      "$ref": "#/$defs/criteriaNode"
+                    },
+                    "maxItems": 64,
+                    "type": "array"
+                  },
+                  "op": {
+                    "enum": [
+                      "all",
+                      "any"
+                    ]
+                  }
+                },
+                "required": [
+                  "op",
+                  "args"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "arg": {
+                    "$ref": "#/$defs/criteriaNode"
+                  },
+                  "op": {
+                    "const": "not"
+                  }
+                },
+                "required": [
+                  "op",
+                  "arg"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "fields": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "field": {
+                          "enum": [
+                            "tmux.client.activity",
+                            "tmux.client.created",
+                            "tmux.client.id",
+                            "tmux.client.name",
+                            "tmux.client.pid",
+                            "tmux.client.session",
+                            "tmux.pane.active",
+                            "tmux.pane.current_command",
+                            "tmux.pane.current_path",
+                            "tmux.pane.cursor_x",
+                            "tmux.pane.cursor_y",
+                            "tmux.pane.dead",
+                            "tmux.pane.exit_status",
+                            "tmux.pane.height",
+                            "tmux.pane.history_limit",
+                            "tmux.pane.history_size",
+                            "tmux.pane.id",
+                            "tmux.pane.index",
+                            "tmux.pane.pid",
+                            "tmux.pane.title",
+                            "tmux.pane.tty",
+                            "tmux.pane.width",
+                            "tmux.pane.window",
+                            "tmux.session.activity",
+                            "tmux.session.attached_clients",
+                            "tmux.session.created",
+                            "tmux.session.id",
+                            "tmux.session.last_attached",
+                            "tmux.session.name",
+                            "tmux.session.windowlinks",
+                            "tmux.session.windows",
+                            "tmux.window.activity",
+                            "tmux.window.height",
+                            "tmux.window.id",
+                            "tmux.window.layout",
+                            "tmux.window.name",
+                            "tmux.window.panes",
+                            "tmux.window.visible_layout",
+                            "tmux.window.width",
+                            "tmux.window.windowlinks",
+                            "tmux.window.zoomed",
+                            "tmux.windowlink.active",
+                            "tmux.windowlink.index",
+                            "tmux.windowlink.session",
+                            "tmux.windowlink.window"
+                          ]
+                        },
+                        "match": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "op": {
+                                  "enum": [
+                                    "eq",
+                                    "ne",
+                                    "ge",
+                                    "le",
+                                    "gt",
+                                    "lt"
+                                  ]
+                                },
+                                "value": {
+                                  "type": [
+                                    "string",
+                                    "number",
+                                    "boolean",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "op",
+                                "value"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "op": {
+                                  "const": "in"
+                                },
+                                "values": {
+                                  "items": {
+                                    "type": [
+                                      "string",
+                                      "number",
+                                      "boolean",
+                                      "null"
+                                    ]
+                                  },
+                                  "maxItems": 64,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "op",
+                                "values"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "case": {
+                                  "enum": [
+                                    "sensitive",
+                                    "ascii_insensitive"
+                                  ]
+                                },
+                                "op": {
+                                  "enum": [
+                                    "contains",
+                                    "startsWith",
+                                    "endsWith"
+                                  ]
+                                },
+                                "value": {
+                                  "description": "Valid UTF-8; at most 1024 bytes",
+                                  "maxLength": 1024,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "op",
+                                "value",
+                                "case"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "op": {
+                                  "enum": [
+                                    "is",
+                                    "anyRelated",
+                                    "allRelated",
+                                    "noRelated"
+                                  ]
+                                },
+                                "where": {
+                                  "$ref": "#/$defs/criteriaNode"
+                                }
+                              },
+                              "required": [
+                                "op",
+                                "where"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "match"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 64,
+                    "type": "array"
+                  },
+                  "op": {
+                    "const": "fields"
+                  }
+                },
+                "required": [
+                  "op",
+                  "fields"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "enum": [
+                "active",
+                "current_command",
+                "current_path",
+                "cursor_x",
+                "cursor_y",
+                "dead",
+                "exit_status",
+                "height",
+                "history_limit",
+                "history_size",
+                "id",
+                "index",
+                "pid",
+                "title",
+                "tty",
+                "width"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "limit": {
+            "default": 32,
+            "maximum": 128,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pageToken": {
+            "description": "Continue nextPageToken; changed discovery facets or query refuse with observation_changed.",
+            "maxLength": 80,
+            "pattern": "^v1\\.(0|[1-9][0-9]{0,6})\\.[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "generation": {
+                    "description": "Valid UTF-8; at most 128 bytes",
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "sessionId": {
+                    "description": "Valid UTF-8; at most 64 bytes",
+                    "maxLength": 64,
+                    "pattern": "^\\$(0|[1-9][0-9]*)$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "generation"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "generation": {
+                    "description": "Valid UTF-8; at most 128 bytes",
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "description": "Valid UTF-8; at most 64 bytes",
+                    "maxLength": 64,
+                    "pattern": "^@(0|[1-9][0-9]*)$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "generation"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "where": {
+            "additionalProperties": false,
+            "description": "Native inert pane criteria; field types and relation targets use the core catalog. Maximum nesting 24, 512 nodes, 64 items, 1024 bytes per string, 8192 string/key bytes total.",
+            "properties": {
+              "entity": {
+                "const": "pane"
+              },
+              "schema": {
+                "const": "libtmux.julia.where"
+              },
+              "version": {
+                "const": 1
+              },
+              "where": {
+                "$ref": "#/$defs/criteriaNode"
+              }
+            },
+            "required": [
+              "schema",
+              "version",
+              "entity",
+              "where"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "contextsCoverage": {
+                "enum": [
+                  "selected_session",
+                  "all_observed_links"
+                ]
+              },
+              "coverage": {
+                "type": "string"
+              },
+              "generationGuarantee": {
+                "type": "string"
+              },
+              "nextOffset": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "nextPageToken": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pagination": {
+                "const": "verified_discovery_facets"
+              },
+              "panes": {
+                "items": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "active": {
+                          "type": "boolean"
+                        },
+                        "caller": {
+                          "type": "boolean"
+                        },
+                        "command": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "contexts": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "sessionId": {
+                                "type": "string"
+                              },
+                              "sessionName": {
+                                "type": "string"
+                              },
+                              "windowId": {
+                                "type": "string"
+                              },
+                              "windowIndex": {
+                                "type": "integer"
+                              },
+                              "windowName": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "sessionId",
+                              "sessionName",
+                              "windowId",
+                              "windowName",
+                              "windowIndex"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 8,
+                          "type": "array"
+                        },
+                        "contextsTruncated": {
+                          "type": "boolean"
+                        },
+                        "dead": {
+                          "type": "boolean"
+                        },
+                        "fieldsTruncated": {
+                          "type": "boolean"
+                        },
+                        "height": {
+                          "type": "integer"
+                        },
+                        "target": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "generation": {
+                              "description": "Opaque generation from list_panes",
+                              "maxLength": 128,
+                              "type": "string"
+                            },
+                            "paneId": {
+                              "description": "Valid UTF-8; at most 64 bytes",
+                              "maxLength": 64,
+                              "pattern": "^%(0|[1-9][0-9]*)$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "paneId",
+                            "generation"
+                          ],
+                          "type": "object"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "width": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "active",
+                        "dead",
+                        "command",
+                        "title",
+                        "width",
+                        "height",
+                        "caller",
+                        "contexts",
+                        "contextsTruncated",
+                        "fieldsTruncated"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "caller": {
+                          "type": "boolean"
+                        },
+                        "contexts": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "sessionId": {
+                                "type": "string"
+                              },
+                              "sessionName": {
+                                "type": "string"
+                              },
+                              "windowId": {
+                                "type": "string"
+                              },
+                              "windowIndex": {
+                                "type": "integer"
+                              },
+                              "windowName": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "sessionId",
+                              "sessionName",
+                              "windowId",
+                              "windowName",
+                              "windowIndex"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 8,
+                          "type": "array"
+                        },
+                        "contextsTruncated": {
+                          "type": "boolean"
+                        },
+                        "fieldsTruncated": {
+                          "type": "boolean"
+                        },
+                        "target": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "generation": {
+                              "description": "Opaque generation from list_panes",
+                              "maxLength": 128,
+                              "type": "string"
+                            },
+                            "paneId": {
+                              "description": "Valid UTF-8; at most 64 bytes",
+                              "maxLength": 64,
+                              "pattern": "^%(0|[1-9][0-9]*)$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "paneId",
+                            "generation"
+                          ],
+                          "type": "object"
+                        },
+                        "values": {
+                          "additionalProperties": false,
+                          "maxProperties": 16,
+                          "minProperties": 1,
+                          "properties": {
+                            "active": {
+                              "type": "boolean"
+                            },
+                            "current_command": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "current_path": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "cursor_x": {
+                              "type": "integer"
+                            },
+                            "cursor_y": {
+                              "type": "integer"
+                            },
+                            "dead": {
+                              "type": "boolean"
+                            },
+                            "exit_status": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "history_limit": {
+                              "type": "integer"
+                            },
+                            "history_size": {
+                              "type": "integer"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "index": {
+                              "type": "integer"
+                            },
+                            "pid": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "tty": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "width": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "caller",
+                        "contexts",
+                        "contextsTruncated",
+                        "fieldsTruncated",
+                        "values"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "maxItems": 128,
+                "type": "array"
+              },
+              "terminalContent": {
+                "type": "string"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "nextPageToken",
+              "contextsCoverage",
+              "terminalContent",
+              "nextOffset",
+              "pagination",
+              "generationGuarantee",
+              "truncated",
+              "coverage",
+              "panes",
+              "total"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "error": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "effects": {
+                    "enum": [
+                      "none",
+                      "possible"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "output": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "effects",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    "send_keys_and_wait": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "description": "Valid UTF-8; at most 1024 bytes",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "literal": {
+            "default": false,
+            "type": "boolean"
+          },
+          "target": {
+            "additionalProperties": false,
+            "description": "Explicit captured target; omission requires a configured caller pane",
+            "properties": {
+              "generation": {
+                "description": "Opaque generation from list_panes",
+                "maxLength": 128,
+                "type": "string"
+              },
+              "paneId": {
+                "description": "Valid UTF-8; at most 64 bytes",
+                "maxLength": 64,
+                "pattern": "^%(0|[1-9][0-9]*)$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "paneId",
+              "generation"
+            ],
+            "type": "object"
+          },
+          "text": {
+            "description": "Valid UTF-8; at most 1024 bytes",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "default": 5,
+            "description": "Total wait budget in seconds, capped by the remaining application call deadline",
+            "exclusiveMinimum": 0,
+            "maximum": 5,
+            "type": "number"
+          }
+        },
+        "required": [
+          "target",
+          "keys",
+          "text"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "continuity": {
+                "enum": [
+                  "reset",
+                  "stream"
+                ]
+              },
+              "evidence": {
+                "const": "literal_text"
+              },
+              "generationGuarantee": {
+                "type": "string"
+              },
+              "keysSent": {
+                "type": "boolean"
+              },
+              "matched": {
+                "type": "boolean"
+              },
+              "source": {
+                "enum": [
+                  "baseline",
+                  "output",
+                  "screen"
+                ]
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "generation": {
+                    "description": "Opaque generation from list_panes",
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "paneId": {
+                    "description": "Valid UTF-8; at most 64 bytes",
+                    "maxLength": 64,
+                    "pattern": "^%(0|[1-9][0-9]*)$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "paneId",
+                  "generation"
+                ],
+                "type": "object"
+              },
+              "terminalContent": {
+                "const": "data"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "matched",
+              "source",
+              "terminalContent",
+              "evidence",
+              "continuity",
+              "text",
+              "generationGuarantee",
+              "keysSent",
+              "target"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "error": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "effects": {
+                    "enum": [
+                      "none",
+                      "possible"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "output": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "effects",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    "teardown_session": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "description": "Valid UTF-8; at most 128 bytes",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "sessionId": {
+            "description": "Valid UTF-8; at most 64 bytes",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "generation"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "completed": {
+                "type": "boolean"
+              },
+              "generation": {
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "completed",
+              "sessionId",
+              "generation"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "error": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "effects": {
+                    "enum": [
+                      "none",
+                      "possible"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "output": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "effects",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "prompt": "Create a tmux session called checks, split its window into two panes, run pytest -q in one and show checks.log in the other, show me the results, then remove the session.",
+  "reply": "pytest printed \"2 passed\" and checks.log ends with \"checks finished\". I removed the checks session.",
+  "tmuxBefore": {
+    "sessions": [
+      {
+        "id": "$0",
+        "name": "docs"
+      }
+    ],
+    "windows": [
+      {
+        "session": "$0",
+        "id": "@0",
+        "index": 0,
+        "name": "cat",
+        "active": true,
+        "layout": "b25d,80x24,0,0,0"
+      }
+    ],
+    "panes": [
+      {
+        "window": "@0",
+        "id": "%0",
+        "command": "cat",
+        "left": 0,
+        "top": 0,
+        "width": 80,
+        "height": 24,
+        "active": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "tool": "create_session",
+      "arguments": {
+        "name": "checks",
+        "command": [
+          "sh"
+        ]
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"completed\":true,\"generation\":\"3f9a1c\",\"ownership\":\"application\",\"panes\":[{\"generation\":\"3f9a1c\",\"paneId\":\"%1\"}],\"sessionId\":\"$1\"}"
+        }
+      ],
+      "structuredContent": {
+        "completed": true,
+        "panes": [
+          {
+            "paneId": "%1",
+            "generation": "3f9a1c"
+          }
+        ],
+        "sessionId": "$1",
+        "generation": "3f9a1c",
+        "ownership": "application"
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$1",
+            "name": "checks"
+          },
+          {
+            "id": "$0",
+            "name": "docs"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$1",
+            "id": "@1",
+            "index": 0,
+            "name": "sh",
+            "active": true,
+            "layout": "b25e,80x24,0,0,1"
+          },
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "cat",
+            "active": true,
+            "layout": "b25d,80x24,0,0,0"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@1",
+            "id": "%1",
+            "command": "sh",
+            "left": 0,
+            "top": 0,
+            "width": 80,
+            "height": 24,
+            "active": true
+          },
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "cat",
+            "left": 0,
+            "top": 0,
+            "width": 80,
+            "height": 24,
+            "active": true
+          }
+        ]
+      },
+      "caption": "Create the session."
+    },
+    {
+      "tool": "send_keys",
+      "arguments": {
+        "target": {
+          "paneId": "%1",
+          "generation": "3f9a1c"
+        },
+        "keys": [
+          "tmux split-window -h sh",
+          "Enter"
+        ]
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"completed\":true,\"generationGuarantee\":\"best_effort\",\"target\":{\"generation\":\"3f9a1c\",\"paneId\":\"%1\"}}"
+        }
+      ],
+      "structuredContent": {
+        "completed": true,
+        "generationGuarantee": "best_effort",
+        "target": {
+          "paneId": "%1",
+          "generation": "3f9a1c"
+        }
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$1",
+            "name": "checks"
+          },
+          {
+            "id": "$0",
+            "name": "docs"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$1",
+            "id": "@1",
+            "index": 0,
+            "name": "sh",
+            "active": true,
+            "layout": "020a,80x24,0,0{40x24,0,0,1,39x24,41,0,2}"
+          },
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "cat",
+            "active": true,
+            "layout": "b25d,80x24,0,0,0"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@1",
+            "id": "%1",
+            "command": "sh",
+            "left": 0,
+            "top": 0,
+            "width": 40,
+            "height": 24,
+            "active": false
+          },
+          {
+            "window": "@1",
+            "id": "%2",
+            "command": "sh",
+            "left": 41,
+            "top": 0,
+            "width": 39,
+            "height": 24,
+            "active": true
+          },
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "cat",
+            "left": 0,
+            "top": 0,
+            "width": 80,
+            "height": 24,
+            "active": true
+          }
+        ]
+      },
+      "caption": "This server has no split tool, so split from inside the pane the create result returned (%1) with tmux itself."
+    },
+    {
+      "tool": "list_panes",
+      "arguments": {
+        "scope": {
+          "sessionId": "$1",
+          "generation": "3f9a1c"
+        }
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"contextsCoverage\":\"selected_session\",\"coverage\":\"session_scope\",\"generationGuarantee\":\"best_effort\",\"nextOffset\":null,\"nextPageToken\":null,\"pagination\":\"verified_discovery_facets\",\"panes\":[{\"active\":false,\"caller\":false,\"command\":\"sh\",\"contexts\":[{\"sessionId\":\"$1\",\"sessionName\":\"checks\",\"windowId\":\"@1\",\"windowIndex\":0,\"windowName\":\"sh\"}],\"contextsTruncated\":false,\"dead\":false,\"fieldsTruncated\":false,\"height\":24,\"target\":{\"generation\":\"3f9a1c\",\"paneId\":\"%1\"},\"title\":\"host\",\"width\":40},{\"active\":true,\"caller\":false,\"command\":\"sh\",\"contexts\":[{\"sessionId\":\"$1\",\"sessionName\":\"checks\",\"windowId\":\"@1\",\"windowIndex\":0,\"windowName\":\"sh\"}],\"contextsTruncated\":false,\"dead\":false,\"fieldsTruncated\":false,\"height\":24,\"target\":{\"generation\":\"3f9a1c\",\"paneId\":\"%2\"},\"title\":\"host\",\"width\":39}],\"terminalContent\":\"data\",\"total\":2,\"truncated\":false}"
+        }
+      ],
+      "structuredContent": {
+        "coverage": "session_scope",
+        "contextsCoverage": "selected_session",
+        "terminalContent": "data",
+        "nextOffset": null,
+        "pagination": "verified_discovery_facets",
+        "generationGuarantee": "best_effort",
+        "panes": [
+          {
+            "contextsTruncated": false,
+            "width": 40,
+            "caller": false,
+            "contexts": [
+              {
+                "sessionName": "checks",
+                "windowName": "sh",
+                "windowIndex": 0,
+                "sessionId": "$1",
+                "windowId": "@1"
+              }
+            ],
+            "height": 24,
+            "fieldsTruncated": false,
+            "title": "host",
+            "active": false,
+            "dead": false,
+            "command": "sh",
+            "target": {
+              "paneId": "%1",
+              "generation": "3f9a1c"
+            }
+          },
+          {
+            "contextsTruncated": false,
+            "width": 39,
+            "caller": false,
+            "contexts": [
+              {
+                "sessionName": "checks",
+                "windowName": "sh",
+                "windowIndex": 0,
+                "sessionId": "$1",
+                "windowId": "@1"
+              }
+            ],
+            "height": 24,
+            "fieldsTruncated": false,
+            "title": "host",
+            "active": true,
+            "dead": false,
+            "command": "sh",
+            "target": {
+              "paneId": "%2",
+              "generation": "3f9a1c"
+            }
+          }
+        ],
+        "total": 2,
+        "nextPageToken": null,
+        "truncated": false
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$1",
+            "name": "checks"
+          },
+          {
+            "id": "$0",
+            "name": "docs"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$1",
+            "id": "@1",
+            "index": 0,
+            "name": "sh",
+            "active": true,
+            "layout": "020a,80x24,0,0{40x24,0,0,1,39x24,41,0,2}"
+          },
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "cat",
+            "active": true,
+            "layout": "b25d,80x24,0,0,0"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@1",
+            "id": "%1",
+            "command": "sh",
+            "left": 0,
+            "top": 0,
+            "width": 40,
+            "height": 24,
+            "active": false
+          },
+          {
+            "window": "@1",
+            "id": "%2",
+            "command": "sh",
+            "left": 41,
+            "top": 0,
+            "width": 39,
+            "height": 24,
+            "active": true
+          },
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "cat",
+            "left": 0,
+            "top": 0,
+            "width": 80,
+            "height": 24,
+            "active": true
+          }
+        ]
+      },
+      "caption": "List the panes of the session the create result returned ($1); each carries its position and size."
+    },
+    {
+      "tool": "send_keys_and_wait",
+      "arguments": {
+        "target": {
+          "paneId": "%1",
+          "generation": "3f9a1c"
+        },
+        "keys": [
+          "pytest -q",
+          "Enter"
+        ],
+        "text": "2 passed"
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"continuity\":\"stream\",\"evidence\":\"literal_text\",\"generationGuarantee\":\"best_effort\",\"keysSent\":true,\"matched\":true,\"source\":\"output\",\"target\":{\"generation\":\"3f9a1c\",\"paneId\":\"%1\"},\"terminalContent\":\"data\",\"text\":\"2 passed\"}"
+        }
+      ],
+      "structuredContent": {
+        "matched": true,
+        "source": "output",
+        "terminalContent": "data",
+        "evidence": "literal_text",
+        "continuity": "stream",
+        "text": "2 passed",
+        "generationGuarantee": "best_effort",
+        "keysSent": true,
+        "target": {
+          "paneId": "%1",
+          "generation": "3f9a1c"
+        }
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$1",
+            "name": "checks"
+          },
+          {
+            "id": "$0",
+            "name": "docs"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$1",
+            "id": "@1",
+            "index": 0,
+            "name": "sh",
+            "active": true,
+            "layout": "020a,80x24,0,0{40x24,0,0,1,39x24,41,0,2}"
+          },
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "cat",
+            "active": true,
+            "layout": "b25d,80x24,0,0,0"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@1",
+            "id": "%1",
+            "command": "sh",
+            "left": 0,
+            "top": 0,
+            "width": 40,
+            "height": 24,
+            "active": false
+          },
+          {
+            "window": "@1",
+            "id": "%2",
+            "command": "sh",
+            "left": 41,
+            "top": 0,
+            "width": 39,
+            "height": 24,
+            "active": true
+          },
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "cat",
+            "left": 0,
+            "top": 0,
+            "width": 80,
+            "height": 24,
+            "active": true
+          }
+        ]
+      },
+      "caption": "Run the tests in the pane the create result returned (%1) and wait for the summary."
+    },
+    {
+      "tool": "send_keys_and_wait",
+      "arguments": {
+        "target": {
+          "paneId": "%2",
+          "generation": "3f9a1c"
+        },
+        "keys": [
+          "cat checks.log",
+          "Enter"
+        ],
+        "text": "checks finished"
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"continuity\":\"stream\",\"evidence\":\"literal_text\",\"generationGuarantee\":\"best_effort\",\"keysSent\":true,\"matched\":true,\"source\":\"output\",\"target\":{\"generation\":\"3f9a1c\",\"paneId\":\"%2\"},\"terminalContent\":\"data\",\"text\":\"checks finished\"}"
+        }
+      ],
+      "structuredContent": {
+        "matched": true,
+        "source": "output",
+        "terminalContent": "data",
+        "evidence": "literal_text",
+        "continuity": "stream",
+        "text": "checks finished",
+        "generationGuarantee": "best_effort",
+        "keysSent": true,
+        "target": {
+          "paneId": "%2",
+          "generation": "3f9a1c"
+        }
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$1",
+            "name": "checks"
+          },
+          {
+            "id": "$0",
+            "name": "docs"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$1",
+            "id": "@1",
+            "index": 0,
+            "name": "sh",
+            "active": true,
+            "layout": "020a,80x24,0,0{40x24,0,0,1,39x24,41,0,2}"
+          },
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "cat",
+            "active": true,
+            "layout": "b25d,80x24,0,0,0"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@1",
+            "id": "%1",
+            "command": "sh",
+            "left": 0,
+            "top": 0,
+            "width": 40,
+            "height": 24,
+            "active": false
+          },
+          {
+            "window": "@1",
+            "id": "%2",
+            "command": "sh",
+            "left": 41,
+            "top": 0,
+            "width": 39,
+            "height": 24,
+            "active": true
+          },
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "cat",
+            "left": 0,
+            "top": 0,
+            "width": 80,
+            "height": 24,
+            "active": true
+          }
+        ]
+      },
+      "caption": "Show the log in the new pane the list returned (%2) and wait for its last line."
+    },
+    {
+      "tool": "teardown_session",
+      "arguments": {
+        "sessionId": "$1",
+        "generation": "3f9a1c"
+      },
+      "isError": false,
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"completed\":true,\"generation\":\"3f9a1c\",\"sessionId\":\"$1\"}"
+        }
+      ],
+      "structuredContent": {
+        "completed": true,
+        "sessionId": "$1",
+        "generation": "3f9a1c"
+      },
+      "tmux": {
+        "sessions": [
+          {
+            "id": "$0",
+            "name": "docs"
+          }
+        ],
+        "windows": [
+          {
+            "session": "$0",
+            "id": "@0",
+            "index": 0,
+            "name": "cat",
+            "active": true,
+            "layout": "b25d,80x24,0,0,0"
+          }
+        ],
+        "panes": [
+          {
+            "window": "@0",
+            "id": "%0",
+            "command": "cat",
+            "left": 0,
+            "top": 0,
+            "width": 80,
+            "height": 24,
+            "active": true
+          }
+        ]
+      },
+      "caption": "Remove the session by the id the create result returned ($1)."
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "repo": "libtmux/libtmux-julia",
+  "revision": "24090035e9586e6664e2179429dffb35240a42a8",
+  "distributions": [
+    {
+      "name": "LibTmux",
+      "version": "0.1.2-alpha.1",
+      "manifest": "Project.toml",
+      "repo": "libtmux/libtmux-julia",
+      "revision": "24090035e9586e6664e2179429dffb35240a42a8"
+    },
+    {
+      "name": "LibTmuxMCP",
+      "version": "0.1.2-alpha.1",
+      "manifest": "packages/LibTmuxMCP/Project.toml",
+      "repo": "libtmux/libtmux-julia",
+      "revision": "24090035e9586e6664e2179429dffb35240a42a8"
+    },
+    {
+      "name": "LibTmuxWorkspace",
+      "version": "0.1.2-alpha.1",
+      "manifest": "packages/LibTmuxWorkspace/Project.toml",
+      "repo": "libtmux/libtmux-julia",
+      "revision": "24090035e9586e6664e2179429dffb35240a42a8"
+    }
+  ],
+  "units": [
+    {
+      "unit": "extension",
+      "name": "LibTmuxJSONExt"
+    },
+    {
+      "unit": "extension",
+      "name": "LibTmuxTablesExt"
+    },
+    {
+      "unit": "module",
+      "name": "LibTmux.Filters"
+    }
+  ]
+}
