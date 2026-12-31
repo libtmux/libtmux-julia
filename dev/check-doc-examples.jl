@@ -764,6 +764,18 @@ function run_contextual_snippets(entries)
                 columns = Base.invokelatest(getproperty, workspace, :columns)
                 @assert columns.current_command == ["cat", "cat"]
                 @assert columns.id == [pane.id for pane in LibTmux.panes(captured)]
+                # The fence starts a server of its own, so it runs here, where
+                # the tmux under test is the one on PATH. The status alone: the
+                # pane can miss the end of the output of a program that exits
+                # right after writing.
+                if programs
+                    @assert first(execute(("src/program.jl", 1))) == 0
+                else
+                    println(
+                        "SKIPPED src/program.jl fence 1: owned programs need tmux ",
+                        program_minimum,
+                    )
+                end
                 @assert readdir(directory) == ["tmux"]
             end
         end
@@ -783,16 +795,6 @@ function run_contextual_snippets(entries)
             @assert columns.id == [pane.id]
             @assert columns.current_command == [pane.current_command]
             execute(("src/operations.jl", 1))
-            if programs
-                # The status alone: the pane can miss the end of the output of
-                # a program that exits right after writing.
-                @assert first(execute(("src/program.jl", 1))) == 0
-            else
-                println(
-                    "SKIPPED src/program.jl fence 1: owned programs need tmux ",
-                    program_minimum,
-                )
-            end
             formats = execute(("src/formats.jl", 1))
             @assert length(formats) == 3
             @assert formats[1].value == pane.width && formats[2].value === true
