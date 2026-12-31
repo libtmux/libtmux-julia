@@ -18,8 +18,8 @@ The three calls need tmux 3.7 or newer. An older daemon raises
 `UnsupportedCapability` before any pane exists; the rest of the library keeps
 its 3.3a floor. The status comes from the pane that tmux keeps under
 `remain-on-exit`. The end of a program's output can be missing when the program
-exits right after writing, as seen on tmux 3.7c and on 3.8; the exit status and
-signal are exact.
+exits right after writing, as seen on tmux 3.7, 3.7c and 3.8; the exit status
+and signal are exact.
 `capabilities.json` lists the program run as `program-owned`, from 3.7, and the
 literal argv of the creation operations as `program-argv`, from 3.3a. (#152)
 
