@@ -201,17 +201,12 @@ function _program_status(
     (code, nothing)
 end
 
-# Read one answer from `result` for the program that started as process
-# `started` in `pane`. Only the read's own marker line counts: the fence in
-# front of the command prints its own `unknown command:` line, and pane output
-# cannot forge a random marker.
-function _program_parse(
-    result::CommandResult,
-    marker::AbstractString,
-    pane::PaneRef,
-    started::Int,
-)
-    target = string(pane.id)
+# The fields of the marker line in `result`, or `nothing` without one. Only the
+# read's own marker line counts: the fence in front of the command prints its
+# own `unknown command:` line, and neither pane output nor a hook can forge a
+# random marker. No field holds a `-`: each is a number, a pane ID or a signal
+# name.
+function _program_fields(result::CommandResult, marker::AbstractString)
     prefix = "unknown command: " * marker
     fields = nothing
     for line in _stderr_lines(result)
@@ -221,6 +216,19 @@ function _program_parse(
         parts = split(body[1:(end-1)], '-')
         length(parts) == 8 && (fields = parts)
     end
+    fields
+end
+
+# Read one answer from `result` for the program that started as process
+# `started` in `pane`.
+function _program_parse(
+    result::CommandResult,
+    marker::AbstractString,
+    pane::PaneRef,
+    started::Int,
+)
+    target = string(pane.id)
+    fields = _program_fields(result, marker)
     if fields === nothing
         # No answer: a capture of a pane that is gone stops the command line
         # before the marker, and a server that is gone runs nothing.
@@ -351,15 +359,19 @@ end
 # Replace the placeholder with the program and return the program's process
 # ID. One command line: the pane is retained before the program can exit, tmux
 # draws no "Pane is dead" line into the program's output, and the process is
-# named before tmux can collect it or anything can replace it.
+# named before tmux can collect it or anything can replace it. The name comes in
+# a marker line, because a hook on these commands can write to their output.
 function _program_launch(context, pane::PaneRef, launch)
     id = string(pane.id)
     retain = ["set-option", "-p", "-t", id, "remain-on-exit", "on", ";"]
     quiet = ["set-option", "-p", "-t", id, "remain-on-exit-format", "", ";"]
     respawn = ["respawn-pane", "-k", "-t", id, launch..., ";"]
-    report = ["display-message", "-p", "-t", id, "#{pane_pid}"]
-    result = _operation_command(context, retain..., quiet..., respawn..., report...)
-    pid = tryparse(Int, strip(decode_text(result.stdout; invalid=:replace)))
+    marker = _screen_marker()
+    report = ["run-shell", "-C", "-t", id, marker * _PROGRAM_FIELDS]
+    commands = [retain; quiet; respawn; report]
+    result = _operation_command(context, commands...; check=false)
+    fields = _program_fields(result, marker)
+    pid = fields === nothing ? nothing : tryparse(Int, fields[5])
     pid !== nothing && pid > 1 || throw(CommandError(result, "start_program"))
     pid
 end

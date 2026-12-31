@@ -210,6 +210,16 @@ end
             @test run_program(server, absent; timeout=30).exitcode == 1
         end
 
+        @testset "a hook that prints does not hide the process" begin
+            native("set-hook", "-g", "after-set-option", "display-message -p noise")
+            try
+                @test run_program(server, ["sh", "-c", "exit 7"]; timeout=30).exitcode == 7
+            finally
+                native("set-hook", "-gu", "after-set-option")
+            end
+            @test panes_now() == entry && sessions_now() == ["keep"]
+        end
+
         @testset "each argument reaches the program unchanged" begin
             arguments = ["a b", "\$HOME", "", "x;", "#{pane_id}", "'q' \"d\" \\;"]
             echo = Main.StandIns.julia_argv(
