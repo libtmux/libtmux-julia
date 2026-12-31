@@ -72,29 +72,33 @@ end
     @test_throws CommandError parse_answer("N%1-1-7---10-20|")
 end
 
-program_supported || @testset "an older tmux refuses owned programs" begin
-    program_server() do server, keep, native
-        # tmux's own view of the server: a refused call leaves it as it was.
-        listing() = (
-            sessions=native("list-sessions", "-F", "#{session_id} #{session_name}"),
-            windows=native("list-windows", "-a", "-F", "#{window_id}"),
-            panes=native("list-panes", "-a", "-F", "#{pane_id} #{pane_dead}"),
-        )
-        before = listing()
-        @test before.sessions == [string(keep.id) * " keep"]
-        @test length(before.windows) == 1 && endswith(only(before.panes), " 0")
-        attempts = (
-            () -> start_program(server, ["true"]),
-            () -> start_program(server, ["true"]; session=keep),
-            () -> run_program(server, ["true"]),
-            () -> with_program(_ -> error("started"), server, ["true"]),
-        )
-        for attempt in attempts
-            failure = program_failure(attempt)
-            @test failure isa UnsupportedCapability && failure.operation === :start_program
-            failure isa UnsupportedCapability &&
-                @test occursin(LibTmux.PROGRAM_MINIMUM_TMUX, failure.detail)
-            @test listing() == before
+if !program_supported
+    @testset "an older tmux refuses owned programs" begin
+        program_server() do server, keep, native
+            # tmux's own view of the server: a refused call leaves it as it was.
+            function listing()
+                sessions = native("list-sessions", "-F", "#{session_id} #{session_name}")
+                windows = native("list-windows", "-a", "-F", "#{window_id}")
+                panes = native("list-panes", "-a", "-F", "#{pane_id} #{pane_dead}")
+                (; sessions, windows, panes)
+            end
+            before = listing()
+            @test before.sessions == [string(keep.id) * " keep"]
+            @test length(before.windows) == 1 && endswith(only(before.panes), " 0")
+            attempts = (
+                () -> start_program(server, ["true"]),
+                () -> start_program(server, ["true"]; session=keep),
+                () -> run_program(server, ["true"]),
+                () -> with_program(_ -> error("started"), server, ["true"]),
+            )
+            for attempt in attempts
+                failure = program_failure(attempt)
+                @test failure isa UnsupportedCapability &&
+                      failure.operation === :start_program
+                failure isa UnsupportedCapability &&
+                    @test occursin(LibTmux.PROGRAM_MINIMUM_TMUX, failure.detail)
+                @test listing() == before
+            end
         end
     end
 end
@@ -107,9 +111,8 @@ program_supported && @testset "owned programs" begin
         entry = panes_now()
 
         # tmux can drop the end of the output of a program that exits right
-        # after writing. A program whose output is
-        # asserted here stays until `marker` is on its screen and exits when a
-        # key arrives.
+        # after writing. A program whose output is asserted here stays until
+        # `marker` is on its screen and exits when a key arrives.
         function shown(command, marker)
             with_program(server, command) do program
                 wait_for_text(server, program.pane, marker; baseline=true, timeout=60)
