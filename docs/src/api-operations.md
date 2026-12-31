@@ -24,8 +24,8 @@ raise [`ProgramLost`](@ref) when the pane is gone or holds another process. No
 shell reads the argv, and the exit status comes from the pane tmux keeps. The
 three calls need tmux 3.7 or newer: an older daemon raises
 `UnsupportedCapability` before any pane exists. The end of a program's output
-can be missing when the program exits right after writing, as seen on tmux 3.7c
-and on 3.8, while the exit status and signal are exact; the [compatibility
+can be missing when the program exits right after writing, as seen on tmux 3.7,
+3.7c and 3.8, while the exit status and signal are exact; the [compatibility
 page](compatibility.md) links the tmux source.
 
 ```@autodocs
