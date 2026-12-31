@@ -103,8 +103,10 @@ if !program_supported
     end
 end
 
-program_supported && @testset "owned programs" begin
+@testset "owned programs" begin
     program_server() do server, keep, native
+        # Below the registry's release the testset above asserts the refusal.
+        program_supported || return nothing
         panes_now() = native("list-panes", "-a", "-F", "#{pane_id}")
         sessions_now() = native("list-sessions", "-F", "#{session_name}")
         windows_kept() = native("list-windows", "-t", string(keep.id), "-F", "#{window_id}")
