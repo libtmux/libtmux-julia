@@ -12,7 +12,10 @@ screen while it runs. `wait`, `fetch`, `kill` and `close` act on the handle,
 and `with_program` closes it after a block. No shell reads the argv, so each
 argument reaches the program unchanged. Closing removes the program's pane and
 nothing else. `max_bytes=0` reads the exit status alone. When the pane is gone
-or holds another process, `wait`, `fetch` and `kill` raise `ProgramLost`.
+or holds another process, `wait`, `fetch` and `kill` raise `ProgramLost`. The
+tmux server sends the signal of `kill`, also to a program that has closed its
+terminal. A `run_program` that passes its deadline or is cancelled ends the
+program with `SIGTERM`, then `SIGKILL`, before it removes the pane.
 
 The three calls need tmux 3.7 or newer. An older daemon raises
 `UnsupportedCapability` before any pane exists; the rest of the library keeps
