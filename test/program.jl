@@ -62,32 +62,33 @@ end
     )
     parse_answer(line) = LibTmux._program_parse(answer(line), "M", pane, 41)
     # tmux 3.8 reports no process for a dead pane; earlier releases keep it.
-    @test parse_answer("M%1-1-7---10-20|").status == (7, nothing)
-    @test parse_answer("M%1-1--TERM-41-10-20|").status == (nothing, 15)
-    running = parse_answer("M%1-0---41-10-20|")
+    @test parse_answer("M%1-1-7---10-20-0|").status == (7, nothing)
+    @test parse_answer("M%1-1--TERM-41-10-20-0|").status == (nothing, 15)
+    running = parse_answer("M%1-0---41-10-20-0|")
     @test running.status === nothing && running.named
     # Dead and not collected: named before tmux 3.8, unnamed on 3.8.
-    @test parse_answer("M%1-1---41-10-20|").named
-    unnamed = parse_answer("M%1-1----10-20|")
+    @test parse_answer("M%1-1---41-10-20-0|").named
+    unnamed = parse_answer("M%1-1----10-20-0|")
     @test unnamed.status === nothing && !unnamed.named
     # Another process in the pane, running or exited, is not the program.
-    for line in ("M%1-0---42-10-20|", "M%1-1-7--42-10-20|")
+    for line in ("M%1-0---42-10-20-0|", "M%1-1-7--42-10-20-0|")
         failure = program_failure(() -> parse_answer(line))
         @test failure isa ProgramLost && failure.reason === :replaced
     end
     # A running pane names its process on every release.
-    @test_throws CommandError parse_answer("M%1-0----10-20|")
-    @test_throws StaleReference parse_answer("M%1-1-7---10-21|")
+    @test_throws CommandError parse_answer("M%1-0----10-20-0|")
+    @test_throws StaleReference parse_answer("M%1-1-7---10-21-0|")
     # The pane is gone: tmux answers with empty fields, or for another pane
     # when a client is attached.
-    for line in ("M-----10-20|", "M%2-1-7---10-20|")
+    for line in ("M-----10-20-|", "M%2-1-7---10-20-0|")
         failure = program_failure(() -> parse_answer(line))
         @test failure isa ProgramLost && failure.reason === :pane_gone
         failure isa ProgramLost && @test failure.pane == "%1"
     end
     # A field is unreadable, or the answer is another read's.
-    @test_throws CommandError parse_answer("M%1-1--NOSUCH--10-20|")
-    @test_throws CommandError parse_answer("N%1-1-7---10-20|")
+    @test_throws CommandError parse_answer("M%1-1--NOSUCH--10-20-0|")
+    @test_throws CommandError parse_answer("M%1-1-7---10-20-|")
+    @test_throws CommandError parse_answer("N%1-1-7---10-20-0|")
 end
 
 if !program_supported
@@ -236,9 +237,58 @@ end
                     @test result.termsignal == Base.SIGTERM
                     @test ncodeunits(result.output) == 64
                     @test endswith(whole.output, result.output)
-                    @test result.dropped_bytes == ncodeunits(whole.output) - 64
+                    # The read took the rows a tail of 64 bytes needs, not
+                    # the history above them.
+                    @test 0 < result.dropped_bytes < ncodeunits(whole.output) - 64
+                    status = fetch(program; max_bytes=0, timeout=30)
+                    @test status.termsignal == Base.SIGTERM
+                    @test status.output == "" && status.dropped_bytes == 0
                 end
             end
+        end
+
+        @testset "a pane that holds more than one read returns is still read" begin
+            native("set-option", "-g", "history-limit", "200000")
+            line = "x"^79
+            flood = ["sh", "-c", "yes " * line * " | head -n 130000; exit 3"]
+            with_program(server, flood) do program
+                @test wait(program; timeout=120) === nothing
+                id = string(program.pane.id)
+                held = only(native("display-message", "-p", "-t", id, "#{history_size}"))
+                # More than the eight mebibytes one tmux command returns by default.
+                @test parse(Int, held) * 80 > 8 * 1024^2
+                result = fetch(program; max_bytes=160, timeout=60)
+                @test result.exitcode == 3 && result.dropped_bytes > 0
+                @test ncodeunits(result.output) == 160
+                @test all(in(('x', '\n')), result.output)
+                status = fetch(program; max_bytes=0, timeout=60)
+                @test status.exitcode == 3 && status.output == ""
+            end
+            # Short rows: the first read holds less than the tail, and later
+            # ones go up until they hold it, or the whole pane.
+            count = ["sh", "-c", "seq 1 5000; sleep 1; exit 4"]
+            with_program(server, count) do program
+                whole = join(1:5000, "\n") * "\n"
+                tail = fetch(program; max_bytes=20000, timeout=60)
+                @test tail.output == last(whole, 20000) && tail.dropped_bytes > 0
+                all_of_it = fetch(program; timeout=60)
+                @test all_of_it.output == whole && all_of_it.dropped_bytes == 0
+                exact = fetch(program; max_bytes=ncodeunits(whole), timeout=60)
+                @test exact.output == whole && exact.dropped_bytes == 0
+                largest = fetch(program; max_bytes=67108864, timeout=60)
+                @test largest.output == whole && largest.exitcode == 4
+            end
+            native("set-option", "-gu", "history-limit")
+        end
+
+        @testset "blank rows at the end do not hide the tail" begin
+            blanks = ["sh", "-c", "printf 'needle\\n'; yes '' | head -n 200; sleep 1; exit 4"]
+            with_program(server, blanks) do program
+                result = fetch(program; max_bytes=6, timeout=60)
+                @test result.exitcode == 4
+                @test result.output == "eedle\n" && result.dropped_bytes == 1
+            end
+            @test run_program(server, blanks; max_bytes=0, timeout=60).output == ""
         end
 
         @testset "a wait that times out leaves the program running" begin
@@ -295,7 +345,9 @@ end
                 ["true"];
                 environment=["bad name" => "x"],
             )
-            @test_throws ArgumentError run_program(server, ["true"]; max_bytes=0)
+            @test_throws ArgumentError run_program(server, ["true"]; max_bytes=-1)
+            @test_throws ArgumentError run_program(server, ["true"]; max_bytes=67108865)
+            @test_throws ArgumentError run_program(server, ["true"]; max_bytes=true)
             @test_throws ArgumentError run_program(server, ["true"]; interval=0)
             @test panes_now() == entry && sessions_now() == ["keep"]
         end

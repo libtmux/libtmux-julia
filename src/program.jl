@@ -8,7 +8,13 @@
 const _PROGRAM_PLACEHOLDER = ["/bin/sh", "-c", "read -r hold"]
 const _PROGRAM_FIELDS =
     "#{q:pane_id}-#{q:pane_dead}-#{q:pane_dead_status}-#{q:pane_dead_signal}-" *
-    "#{q:pane_pid}-#{q:pid}-#{q:start_time}|"
+    "#{q:pane_pid}-#{q:pid}-#{q:start_time}-#{q:history_size}|"
+
+# The largest tail a caller may ask for, and the most one read may return. The
+# last read can double the rows of one that was just short of the tail, and
+# always takes the screen.
+const _PROGRAM_TAIL_LIMIT = 67108864
+const _PROGRAM_READ_LIMIT = 2 * _PROGRAM_TAIL_LIMIT + 8 * 1024^2
 
 # tmux reports the signal that ended a program as a number, or as the
 # platform's name for it where the C library has `sys_signame` (macOS and the
@@ -60,8 +66,12 @@ an argv of two or more elements and the shell's `126` or `127` for one element.
 `output` is the text the pane still held when the program exited: its history
 and screen, with wrapped lines joined, invalid UTF-8 replaced and the blank
 rows below the last line removed. It is cut to a tail of at most `max_bytes`
-bytes, and `dropped_bytes` counts the bytes cut from its head. Lines that left
-the pane's `history-limit` are gone and are not counted.
+bytes. `dropped_bytes` is zero when `output` is all the pane held. Otherwise it
+is at least one, and counts the bytes cut from the rows that were read for the
+tail; the rows above those are not read and not counted. With `max_bytes=0`
+nothing is read, so `output` is empty and `dropped_bytes` is zero whatever the
+pane holds. Lines that left the pane's `history-limit` are gone and are not
+counted.
 
 The end of the output can be missing when the program exits right after
 writing, because tmux can close the pane's terminal before it has read all the
@@ -211,7 +221,7 @@ function _program_parse(
         body = line[(ncodeunits(prefix)+1):end]
         endswith(body, "|") || continue
         parts = split(body[1:(end-1)], '-')
-        length(parts) == 7 && (fields = parts)
+        length(parts) == 8 && (fields = parts)
     end
     if fields === nothing
         # No answer: a capture of a pane that is gone stops the command line
@@ -220,7 +230,7 @@ function _program_parse(
         gone === nothing && throw(CommandError(result, "program"))
         throw(ProgramLost(target, gone === :server_exited ? :server_gone : :pane_gone))
     end
-    id, dead, status, signal, pane_pid, pid, start_time = fields
+    id, dead, status, signal, pane_pid, pid, start_time, history = fields
     pid * ":" * start_time == pane.server.generation || throw(StaleReference(target))
     # With the pane gone tmux answers for the pane of an attached client, or
     # with empty fields when no client is attached.
@@ -238,21 +248,27 @@ function _program_parse(
         error isa ArgumentError || rethrow()
         throw(CommandError(result, "program"))
     end
+    rows = tryparse(Int, history)
+    rows === nothing && throw(CommandError(result, "program"))
     named = !isempty(pane_pid)
-    (; status=state, named, bytes=result.stdout)
+    (; status=state, named, history=rows, bytes=result.stdout)
 end
 
-# One tick: a hook-free marker, after a capture of the whole pane when the
-# caller wants the output that goes with the status.
-function _program_read(program::Program, context; capture::Bool=false)
+# One tick: a hook-free marker, after a capture of the screen and the last
+# `rows` rows of history when the caller wants the output that goes with the
+# status.
+function _program_read(program::Program, context; rows::Int=0)
     pane = getfield(program, :_pane)
     id = string(pane.id)
     marker = _screen_marker()
     args = String[]
-    capture && append!(args, ["capture-pane", "-p", "-J", "-S", "-", "-t", id, ";"])
+    if rows > 0
+        append!(args, ["capture-pane", "-p", "-J", "-S", string(-rows), "-t", id, ";"])
+    end
     append!(args, ["run-shell", "-C", "-t", id, marker * _PROGRAM_FIELDS])
+    max_output_bytes = _PROGRAM_READ_LIMIT
     result = try
-        _operation_command(context, args...; check=false)
+        _operation_command(context, args...; check=false, max_output_bytes)
     catch error
         # A read changes nothing, so a deadline that passes during one is the
         # caller's whole deadline, not a command with uncertain effects.
@@ -293,15 +309,33 @@ function _program_output(bytes)
     isempty(text) ? "" : text * "\n"
 end
 
+# The first read takes the rows that hold the tail at 80 bytes a row. Shorter
+# rows, and blank rows at the end, which are not output, hold less: the read
+# then goes further up, until the text is longer than the tail or the whole
+# history was read. The size of a read follows the tail, not the history.
+# `limit == 0` reads no rows: the status alone.
 function _program_fetch(program::Program, context, interval, limit)
+    rows = cld(limit, 80)
     while true
         _program_wait(program, context, interval)
-        read = _program_read(program, context; capture=true)
+        read = _program_read(program, context; rows)
         # No status in this read: wait for one again.
         read.status === nothing && continue
-        text, dropped = _output_wait_tail(_program_output(read.bytes), limit)
-        return ProgramResult(read.status..., text, dropped)
+        text = _program_output(read.bytes)
+        if limit > 0 && ncodeunits(text) <= limit && rows < read.history
+            rows = min(read.history, 2 * rows)
+            continue
+        end
+        tail, dropped = _output_wait_tail(text, limit)
+        return ProgramResult(read.status..., tail, dropped)
     end
+end
+
+function _program_byte_limit(max_bytes)
+    valid = max_bytes isa Integer && !(max_bytes isa Bool)
+    valid && 0 <= max_bytes <= _PROGRAM_TAIL_LIMIT ||
+        throw(ArgumentError("max_bytes must be in 0:67108864"))
+    Int(max_bytes)
 end
 
 _program_gone(result::CommandResult) =
@@ -428,9 +462,15 @@ end
 
 Wait for `program` as `wait` does, then return its [`ProgramResult`](@ref): the
 exit status or signal, and the tail of at most `max_bytes` bytes of what the
-pane held. The status and the output come from
-one read. The pane stays, so `fetch` can be called again, with another
-`max_bytes` if needed, until the program is closed.
+pane held. The status and the output come from one read. The pane stays, so
+`fetch` can be called again, with another `max_bytes` if needed, until the
+program is closed.
+
+The read follows `max_bytes`, which is in `0:67108864`, and not the size of the
+pane's history: it takes the screen and the last rows of history, and goes
+further up only while their text is shorter than the tail. A read that returns
+more than 136 MiB raises `OutputLimitExceeded`. `max_bytes=0` reads the status
+alone, so the status can be read whatever the pane holds.
 
 versionadded: 0.1.2
 """
@@ -441,7 +481,7 @@ function Base.fetch(
     interval::Real=0.05,
     cancel=nothing,
 )
-    limit = _output_wait_byte_limit(max_bytes)
+    limit = _program_byte_limit(max_bytes)
     delay, budget = _screen_interval(interval, timeout)
     _program_open(program)
     context = _operation_context(getfield(program, :_server); timeout=budget, cancel)
@@ -552,7 +592,8 @@ end
 
 Run `command` to its end and return its [`ProgramResult`](@ref). The call
 starts the program as [`start_program`](@ref) does, waits for it to exit, reads
-its status and the tail of its output, and removes its pane.
+its status and the tail of its output as `fetch` does, and removes its pane.
+`max_bytes=0` reads the status alone.
 
 `timeout` is one deadline for the start, the wait and the read. When it
 passes, or `cancel` fires, the pane is removed, which hangs up the program, and
@@ -583,7 +624,7 @@ function run_program(
     timeout::Real=5.0,
     cancel=nothing,
 )
-    limit = _output_wait_byte_limit(max_bytes)
+    limit = _program_byte_limit(max_bytes)
     delay, budget = _screen_interval(interval, timeout)
     started = time_ns()
     with_program(
