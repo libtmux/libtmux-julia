@@ -65,9 +65,11 @@ end
     @test parse_answer("M%1-1-7---10-20|").status == (7, nothing)
     @test parse_answer("M%1-1--TERM-41-10-20|").status == (nothing, 15)
     running = parse_answer("M%1-0---41-10-20|")
-    @test running.status === nothing && !running.dead
-    collecting = parse_answer("M%1-1---41-10-20|")
-    @test collecting.status === nothing && collecting.dead
+    @test running.status === nothing && running.named
+    # Dead and not collected: named before tmux 3.8, unnamed on 3.8.
+    @test parse_answer("M%1-1---41-10-20|").named
+    unnamed = parse_answer("M%1-1----10-20|")
+    @test unnamed.status === nothing && !unnamed.named
     # Another process in the pane, running or exited, is not the program.
     for line in ("M%1-0---42-10-20|", "M%1-1-7--42-10-20|")
         failure = program_failure(() -> parse_answer(line))
@@ -299,6 +301,9 @@ end
         end
 
         @testset "a pane that something else respawned is not the program" begin
+            # A program that exits is itself on every release: tmux 3.8
+            # names no process for its dead pane, and that is not a loss.
+            @test run_program(server, ["sh", "-c", "exit 7"]; timeout=30).exitcode == 7
             with_program(server, ["sleep", "300"]) do program
                 id = string(program.pane.id)
                 fields = "#{pane_dead} #{pane_pid}"
@@ -330,6 +335,7 @@ end
                 release = last(split(readchomp(`$(server.tmux) -V`)))
                 if LibTmux._version_at_least(release, "3.8")
                     @test only(holds()) == "1 "
+                    @test fetch(program; timeout=3).exitcode == 9
                 else
                     failure = program_failure(() -> fetch(program; timeout=3))
                     @test failure isa ProgramLost && failure.reason === :replaced

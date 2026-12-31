@@ -138,9 +138,12 @@ The call acted on nothing: it reports no status and signals no process.
 removes the pane, which is the one `start_program` created.
 
 `start_program` records the process ID tmux gives for the pane, and every read
-compares it with the one tmux then names. tmux 3.8 names no process for a pane
-whose process has exited, so there a replacement that has itself exited before
-the next read is not told apart from the program.
+compares it with the one tmux then names. Before tmux 3.8 a pane names its
+process after the process has exited too, so a replacement is told apart
+whether it runs or has exited. tmux 3.8 names no process for a pane whose
+process has exited or has closed the pane's terminal. There a replacement
+that runs is told apart, and one that has itself exited before the next read
+is not: `fetch` then reports the replacement's status.
 
 versionadded: 0.1.2
 """
@@ -235,7 +238,8 @@ function _program_parse(
         error isa ArgumentError || rethrow()
         throw(CommandError(result, "program"))
     end
-    (; status=state, dead=dead == "1", bytes=result.stdout)
+    named = !isempty(pane_pid)
+    (; status=state, named, bytes=result.stdout)
 end
 
 # One tick: a hook-free marker, after a capture of the whole pane when the
@@ -452,9 +456,11 @@ whether the pane still runs the process [`start_program`](@ref) recorded, and
 only then signals that one process from this process, so the tmux server must
 share this process's host and process namespace. A pane that holds another
 process raises [`ProgramLost`](@ref) and nothing is signalled. A program that
-has already exited is left alone. The call does not wait: use `wait` or `fetch`
-afterwards, which report the signal when it ended the program. A program that
-handles `signum` and keeps running is still running.
+has already exited is left alone, and so is one tmux names no process for:
+tmux 3.8 names none once the program has closed the pane's terminal. The call
+does not wait: use `wait` or `fetch` afterwards, which report the signal when
+it ended the program. A program that handles `signum` and keeps running is
+still running.
 
 versionadded: 0.1.2
 """
@@ -468,9 +474,10 @@ function Base.kill(
         throw(ArgumentError("signal must be in 1:64"))
     _program_open(program)
     context = _operation_context(getfield(program, :_server); timeout, cancel)
-    # A dead pane's process is gone, or about to be collected: its ID may
-    # belong to another process by now.
-    _program_read(program, context).dead && return nothing
+    read = _program_read(program, context)
+    # Signal only a process tmux has not collected, whose ID is therefore
+    # still its own, and only when this read named it as the recorded one.
+    read.status === nothing && read.named || return nothing
     code = ccall(:uv_kill, Cint, (Cint, Cint), getfield(program, :_pid), signum)
     code == 0 || code == Base.UV_ESRCH || throw(SystemError("kill", -code))
     nothing
