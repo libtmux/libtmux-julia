@@ -60,13 +60,21 @@ end
         1,
         0,
     )
-    parse_answer(line) = LibTmux._program_parse(answer(line), "M", pane)
+    parse_answer(line) = LibTmux._program_parse(answer(line), "M", pane, 41)
     # tmux 3.8 reports no process for a dead pane; earlier releases keep it.
     @test parse_answer("M%1-1-7---10-20|").status == (7, nothing)
     @test parse_answer("M%1-1--TERM-41-10-20|").status == (nothing, 15)
     running = parse_answer("M%1-0---41-10-20|")
-    @test running.status === nothing && running.pid == 41
-    @test parse_answer("M%1-1---41-10-20|").status === nothing
+    @test running.status === nothing && !running.dead
+    collecting = parse_answer("M%1-1---41-10-20|")
+    @test collecting.status === nothing && collecting.dead
+    # Another process in the pane, running or exited, is not the program.
+    for line in ("M%1-0---42-10-20|", "M%1-1-7--42-10-20|")
+        failure = program_failure(() -> parse_answer(line))
+        @test failure isa ProgramLost && failure.reason === :replaced
+    end
+    # A running pane names its process on every release.
+    @test_throws CommandError parse_answer("M%1-0----10-20|")
     @test_throws StaleReference parse_answer("M%1-1-7---10-21|")
     # The pane is gone: tmux answers with empty fields, or for another pane
     # when a client is attached.
@@ -287,6 +295,46 @@ end
             )
             @test_throws ArgumentError run_program(server, ["true"]; max_bytes=0)
             @test_throws ArgumentError run_program(server, ["true"]; interval=0)
+            @test panes_now() == entry && sessions_now() == ["keep"]
+        end
+
+        @testset "a pane that something else respawned is not the program" begin
+            with_program(server, ["sleep", "300"]) do program
+                id = string(program.pane.id)
+                fields = "#{pane_dead} #{pane_pid}"
+                holds() = native("display-message", "-p", "-t", id, fields)
+                started = holds()
+                native("respawn-pane", "-k", "-t", id, "sleep", "200")
+                replacement = holds()
+                @test startswith(only(replacement), "0 ") && replacement != started
+                calls = (
+                    () -> wait(program; timeout=3),
+                    () -> fetch(program; timeout=3),
+                    () -> kill(program),
+                    () -> kill(program, Base.SIGKILL),
+                )
+                for call in calls
+                    failure = program_failure(call)
+                    @test failure isa ProgramLost && failure.reason === :replaced
+                end
+                # The replacement was not signalled.
+                @test holds() == replacement
+                # A replacement that has exited: tmux before 3.8 still names
+                # its process. tmux 3.8 names none for a dead pane, which is
+                # the limit the ProgramLost docstring states.
+                native("respawn-pane", "-k", "-t", id, "sh", "-c", "exit 9")
+                deadline = time() + 10
+                while !startswith(only(holds()), "1") && time() < deadline
+                    sleep(0.1)
+                end
+                release = last(split(readchomp(`$(server.tmux) -V`)))
+                if LibTmux._version_at_least(release, "3.8")
+                    @test only(holds()) == "1 "
+                else
+                    failure = program_failure(() -> fetch(program; timeout=3))
+                    @test failure isa ProgramLost && failure.reason === :replaced
+                end
+            end
             @test panes_now() == entry && sessions_now() == ["keep"]
         end
 
