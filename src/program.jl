@@ -65,7 +65,7 @@ the pane's `history-limit` are gone and are not counted.
 
 The end of the output can be missing when the program exits right after
 writing, because tmux can close the pane's terminal before it has read all the
-program wrote. This happens on tmux 3.8 too, and far more often before 3.7.
+program wrote. This was seen on tmux 3.7c and on 3.8.
 The exit status and the signal are exact. Output that must be complete belongs
 to a program that stays until the output is on its screen.
 
@@ -268,7 +268,7 @@ session. Either way `close` on the program removes exactly that pane, and tmux
 removes the window and the session with it only when the pane was the last
 thing in them.
 
-The daemon must be tmux 3.6 or later. An older one raises
+The daemon must be tmux 3.7 or later. An older one raises
 `UnsupportedCapability` before tmux is asked for a pane, so nothing is created.
 
 Arguments are checked before tmux is asked for anything, so an invalid

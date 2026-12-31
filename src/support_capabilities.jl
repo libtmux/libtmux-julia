@@ -66,8 +66,8 @@ const _CAPABILITIES = _Capability[
     _Capability(
         "program-owned",
         "Owned programs",
-        "Run a program in a pane the call creates, wait for it to exit, read its exit status or signal and a bounded tail of its output, signal it on request and remove the pane afterwards. The status is read from the pane that remain-on-exit keeps. Before tmux 3.6, a tmux built with utempter can leave that status empty after the program has exited.",
-        "3.6",
+        "Run a program in a pane the call creates, wait for it to exit, read its exit status or signal and a bounded tail of its output, signal it on request and remove the pane afterwards. The status is read from the pane that remain-on-exit keeps. The end of the output can be missing when the program exits right after writing. Before tmux 3.7, tmux looks for unread output at the exit only where the pane has a pipe open.",
+        "3.7",
         String[],
         :refuse,
         "LibTmux.UnsupportedCapability",

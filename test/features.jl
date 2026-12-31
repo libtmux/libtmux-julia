@@ -466,7 +466,7 @@ end
         end
         # From the floor to the registry release the capability is refused, and
         # the release probe was the only call: no pane was asked for.
-        for release in (MINIMUM_TMUX_VERSION, "3.4", "3.5a", "next-" * minimum)
+        for release in (MINIMUM_TMUX_VERSION, "3.4", "3.6", "3.6b", "next-" * minimum)
             failures, calls = attempted(release)
             for failure in failures
                 @test failure isa UnsupportedCapability &&
@@ -476,7 +476,7 @@ end
             @test isempty(calls)
         end
         # At the registry release the same calls go on to ask tmux for the pane.
-        for release in (minimum, "3.8")
+        for release in (minimum, "3.7c", "3.8")
             failures, calls = attempted(release)
             @test all(failure -> failure isa CommandError, failures)
             @test any(call -> contains(call, "new-session"), calls)
