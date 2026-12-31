@@ -450,6 +450,39 @@ exec $(repr(server.tmux)) "\$@"
             end
         end
 
+        @testset "the registry lists every command a program sends" begin
+            mktempdir(; prefix="ltj-program-") do directory
+                script, calls = joinpath(directory, "tmux"), joinpath(directory, "calls")
+                write(
+                    script,
+                    """#!/bin/sh
+printf '%s\\n' "\$@" >> $(repr(calls))
+exec $(repr(server.tmux)) "\$@"
+""",
+                )
+                chmod(script, 0o700)
+                recorded = Server(socket_path=server.socket_path, tmux=script)
+                for session in (nothing, keep)
+                    program = start_program(recorded, ["sleep", "300"]; session)
+                    kill(program)
+                    @test fetch(program; timeout=30).termsignal == Base.SIGTERM
+                    close(program)
+                end
+                lost = LibTmux._program_placeholder("libtmux-program-lost")
+                native("new-window", "-d", "-t", "keep:", lost...)
+                @test length(panes_now()) == 2
+                LibTmux._program_abandon(recorded, "libtmux-program-lost")
+                @test panes_now() == entry
+                # A `;` separates commands, and the release check comes first.
+                # Every operation with a target checks it with display-message.
+                sent = readlines(calls)
+                names = Set(sent[i+1] for i in findall(==(";"), sent))
+                listed = LibTmux._capability("program-owned").commands
+                @test setdiff(names, ["display-message"]) ==
+                      Set(command.command for command in listed)
+            end
+        end
+
         @testset "a cancelled run removes its program, a cancelled wait keeps it" begin
             token = CancellationToken()
             run = @async program_failure() do

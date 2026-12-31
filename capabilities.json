@@ -58,9 +58,27 @@
           ]
         },
         {
+          "command": "run-shell",
+          "flags": [
+            "-C"
+          ]
+        },
+        {
           "command": "capture-pane",
           "flags": [
             "-S"
+          ]
+        },
+        {
+          "command": "list-panes",
+          "flags": [
+            "-f"
+          ]
+        },
+        {
+          "command": "if-shell",
+          "flags": [
+            "-F"
           ]
         },
         {
