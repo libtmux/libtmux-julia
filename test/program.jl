@@ -247,6 +247,24 @@ end
                     @test !alive("killed") && !signals_reach(program)
                     @test kill(program) === nothing
                 end
+                # The caller of these has no handle to end them with.
+                failure = program_failure() do
+                    run_program(server, detached("timeout", "HUP"); timeout=8)
+                end
+                @test failure isa DeadlineExceeded
+                @test ispath(joinpath(directory, "timeout")) && !alive("timeout")
+                @test panes_now() == entry && sessions_now() == ["keep"]
+                # This one ignores the first signal as well.
+                token = CancellationToken()
+                run = @async program_failure() do
+                    stubborn = detached("cancelled", "HUP TERM")
+                    run_program(server, stubborn; timeout=60, cancel=token)
+                end
+                file = joinpath(directory, "cancelled")
+                @test timedwait(() -> ispath(file), 30) === :ok
+                cancel!(token)
+                @test fetch(run) isa RequestCancelled && !alive("cancelled")
+                @test panes_now() == entry && sessions_now() == ["keep"]
             end
         end
 

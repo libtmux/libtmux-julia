@@ -46,8 +46,9 @@ if ccall(:jl_generating_output, Cint, ()) == 1
     )
     precompile(Tuple{typeof(snapshot),Server})
     precompile(Tuple{typeof(capture_pane),Server,PaneRef})
-    # This cleanup runs at most once in most processes, under a deadline.
+    # These cleanups run at most once in most processes, under a deadline.
     precompile(Tuple{typeof(_program_abandon),Server,String})
+    precompile(Tuple{typeof(_program_end),Program})
     precompile(Tuple{typeof(open_control),Server,SessionRef})
     for worker in (_control_reader, _control_writer, _control_supervise)
         precompile(Tuple{typeof(worker),ControlConnection})

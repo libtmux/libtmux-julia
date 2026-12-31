@@ -600,6 +600,20 @@ function Base.kill(
     nothing
 end
 
+# End a program whose caller never got a handle to it, also one that ignores
+# the hangup of its terminal: SIGTERM, and SIGKILL when it runs on.
+function _program_end(program::Program)
+    for signum in (Base.SIGTERM, Base.SIGKILL)
+        try
+            kill(program, signum)
+            return wait(program; timeout=2)
+        catch error
+            error isa Union{ProgramLost,StaleReference} && return nothing
+            signum == Base.SIGTERM && error isa DeadlineExceeded || rethrow()
+        end
+    end
+end
+
 """
     close(program::Program; timeout=5.0, cancel=nothing)
 
@@ -693,9 +707,12 @@ its status and the tail of its output as `fetch` does, and removes its pane.
 `max_bytes=0` reads the status alone.
 
 `timeout` is one deadline for the start, the wait and the read. When it
-passes, or `cancel` fires, the pane is removed, which hangs up the program, and
-`DeadlineExceeded` or `RequestCancelled` is raised. The removal has its own
-budget, so it still runs after the deadline.
+passes, or `cancel` fires, the program is ended, its pane is removed, and
+`DeadlineExceeded` or `RequestCancelled` is raised. The program gets `SIGTERM`,
+and `SIGKILL` when it still runs two seconds later; its descendants get only the
+hangup of the terminal. This cleanup has its own budget, so it still runs after
+the deadline, and a failure of it joins the first one in a `CompositeException`.
+A deadline that passes within the start removes the pane alone.
 
 # Examples
 
@@ -735,6 +752,15 @@ function run_program(
         cancel,
     ) do program
         context = (; server, budget, started, cancel, checked=Ref{Any}(nothing))
-        _program_fetch(program, context, delay, limit)
+        try
+            _program_fetch(program, context, delay, limit)
+        catch error
+            try
+                _program_end(program)
+            catch cleanup
+                throw(CompositeException([error, cleanup]))
+            end
+            rethrow()
+        end
     end
 end
