@@ -104,6 +104,9 @@ The pane stays after the program exits so that its status and output can be
 read; only `close`, or [`with_program`](@ref) and [`run_program`](@ref) on the
 way out, removes it.
 
+Programs run through a [`Server`](@ref), with one tmux client process for each
+command. A [`ControlConnection`](@ref) has no program methods.
+
 versionadded: 0.1.2
 """
 mutable struct Program
@@ -489,6 +492,8 @@ the call.
 running, and a later `wait` or `fetch` can observe it. A pane that something
 else removed, or a server that is gone, raises [`ProgramLost`](@ref), and a
 pane from an earlier generation of the server raises `StaleReference`.
+
+versionadded: 0.1.2
 """
 function Base.wait(program::Program; timeout::Real=5.0, interval::Real=0.05, cancel=nothing)
     delay, budget = _screen_interval(interval, timeout)
@@ -578,6 +583,8 @@ hangup; send `kill(program, Base.SIGKILL)` first to such a program. Nothing
 else is removed: the window and session go only when this pane was the last
 one in them. Closing twice is harmless, and so is closing after the pane or the
 server is already gone.
+
+versionadded: 0.1.2
 """
 function Base.close(program::Program; timeout::Real=5.0, cancel=nothing)
     lock(getfield(program, :_lock)) do
