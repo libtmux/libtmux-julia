@@ -7,9 +7,13 @@
 # on the pane's terminal and prints nothing. `name` is an argument it ignores,
 # by which a start that never learned the pane's ID finds the pane again.
 _program_placeholder(name) = ["/bin/sh", "-c", "read -r hold", name]
+# The pane keeps the command it was started with in an option of its own, and
+# tmux compares the two, so the command itself is never read back.
+const _PROGRAM_OPTION = "@libtmux-program"
 const _PROGRAM_FIELDS =
     "#{q:pane_id}-#{q:pane_dead}-#{q:pane_dead_status}-#{q:pane_dead_signal}-" *
-    "#{q:pane_pid}-#{q:pid}-#{q:start_time}-#{q:history_size}|"
+    "#{q:pane_pid}-#{q:pid}-#{q:start_time}-#{q:history_size}-" *
+    "#{==:#{pane_start_command},#{$_PROGRAM_OPTION}}|"
 
 # The largest tail a caller may ask for, and the most one read may return. The
 # last read can double the rows of one that was just short of the tail, and
@@ -152,13 +156,12 @@ The call acted on nothing: it reports no status and signals no process.
 `close` on the program still returns normally, and after `:replaced` it
 removes the pane, which is the one `start_program` created.
 
-`start_program` records the process ID tmux gives for the pane, and every read
-compares it with the one tmux then names. Before tmux 3.8 a pane names its
-process after the process has exited too, so a replacement is told apart
-whether it runs or has exited. tmux 3.8 names no process once the pane's
-terminal is closed. There a replacement that holds the terminal is told apart,
-and one that has exited or closed the terminal before the next read is not:
-`fetch` then reports the replacement's status.
+`start_program` records the process ID and the command tmux gives for the pane,
+and every read compares both. tmux 3.8 names no process once the pane's
+terminal is closed, so there one replacement is not told apart: a run of the
+very same command, as `respawn-pane -k` without a command starts, that has
+exited or closed the terminal before the next read. `fetch` then reports the
+status of that run.
 
 versionadded: 0.1.2
 """
@@ -219,7 +222,7 @@ function _program_fields(result::CommandResult, marker::AbstractString)
         body = line[(ncodeunits(prefix)+1):end]
         endswith(body, "|") || continue
         parts = split(body[1:(end-1)], '-')
-        length(parts) == 8 && (fields = parts)
+        length(parts) == 9 && (fields = parts)
     end
     fields
 end
@@ -241,16 +244,17 @@ function _program_parse(
         gone === nothing && throw(CommandError(result, "program"))
         throw(ProgramLost(target, gone === :server_exited ? :server_gone : :pane_gone))
     end
-    id, dead, status, signal, pane_pid, pid, start_time, history = fields
+    id, dead, status, signal, pane_pid, pid, start_time, history, same = fields
     pid * ":" * start_time == pane.server.generation || throw(StaleReference(target))
     # With the pane gone tmux answers for the pane of an attached client, or
     # with empty fields when no client is attached.
     id == target || throw(ProgramLost(target, :pane_gone))
     # The pane must still hold the process that was started. tmux 3.8 names no
     # process once the terminal is closed: at every exit, and while a program
-    # that closed it runs on.
+    # that closed it runs on. The command still tells most replacements apart.
     named = !isempty(pane_pid)
-    named && pane_pid != string(started) && throw(ProgramLost(target, :replaced))
+    same == "1" && (!named || pane_pid == string(started)) ||
+        throw(ProgramLost(target, :replaced))
     state = try
         _program_status(dead, status, signal)
     catch error
@@ -361,19 +365,22 @@ function _require_program_release(context)
     _require_release(release, PROGRAM_MINIMUM_TMUX, :start_program, "an owned program")
 end
 
-# Replace the placeholder with the program and return the program's process
-# ID. One command line: the pane is retained before the program can exit, tmux
-# draws no "Pane is dead" line into the program's output, and the process is
-# named before tmux can collect it or anything can replace it. The name comes in
-# a marker line, because a hook on these commands can write to their output.
+# Replace the placeholder with the program, record its command on the pane and
+# return its process ID. One command line: the pane is retained before the
+# program can exit, tmux draws no "Pane is dead" line into the program's output,
+# and the process is named before tmux can collect it or anything can replace
+# it. The name comes in a marker line, because a hook on these commands can
+# write to their output.
 function _program_launch(context, pane::PaneRef, launch)
     id = string(pane.id)
     retain = ["set-option", "-p", "-t", id, "remain-on-exit", "on", ";"]
     quiet = ["set-option", "-p", "-t", id, "remain-on-exit-format", "", ";"]
     respawn = ["respawn-pane", "-k", "-t", id, launch..., ";"]
+    started = "#{pane_start_command}"
+    record = ["set-option", "-p", "-F", "-t", id, _PROGRAM_OPTION, started, ";"]
     marker = _screen_marker()
     report = ["run-shell", "-C", "-t", id, marker * _PROGRAM_FIELDS]
-    commands = [retain; quiet; respawn; report]
+    commands = [retain; quiet; respawn; record; report]
     result = _operation_command(context, commands...; check=false)
     fields = _program_fields(result, marker)
     pid = fields === nothing ? nothing : tryparse(Int, fields[5])

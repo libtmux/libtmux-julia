@@ -62,32 +62,33 @@ end
     )
     parse_answer(line) = LibTmux._program_parse(answer(line), "M", pane, 41)
     # tmux 3.8 reports no process for a dead pane; earlier releases keep it.
-    @test parse_answer("M%1-1-7---10-20-0|").status == (7, nothing)
-    @test parse_answer("M%1-1--TERM-41-10-20-0|").status == (nothing, 15)
-    running = parse_answer("M%1-0---41-10-20-0|")
+    @test parse_answer("M%1-1-7---10-20-0-1|").status == (7, nothing)
+    @test parse_answer("M%1-1--TERM-41-10-20-0-1|").status == (nothing, 15)
+    running = parse_answer("M%1-0---41-10-20-0-1|")
     @test running.status === nothing && running.named
     # tmux 3.8 names no process once the terminal is closed, and the program
     # can still run.
-    unnamed = parse_answer("M%1-0----10-20-0|")
+    unnamed = parse_answer("M%1-0----10-20-0-1|")
     @test unnamed.status === nothing && !unnamed.named
     # Another process in the pane, running or exited, is not the program.
-    for line in ("M%1-0---42-10-20-0|", "M%1-1-7--42-10-20-0|")
+    # Without a named process the command still tells it apart.
+    for line in ("M%1-0---42-10-20-0-1|", "M%1-1-7--42-10-20-0-1|", "M%1-1-7---10-20-0-0|")
         failure = program_failure(() -> parse_answer(line))
         @test failure isa ProgramLost && failure.reason === :replaced
     end
-    @test_throws StaleReference parse_answer("M%1-1-7---10-21-0|")
+    @test_throws StaleReference parse_answer("M%1-1-7---10-21-0-1|")
     # The pane is gone: tmux answers with empty fields, or for another pane
     # when a client is attached.
-    for line in ("M-----10-20-|", "M%2-1-7---10-20-0|")
+    for line in ("M-----10-20--1|", "M%2-1-7---10-20-0-1|")
         failure = program_failure(() -> parse_answer(line))
         @test failure isa ProgramLost && failure.reason === :pane_gone
         failure isa ProgramLost && @test failure.pane == "%1"
     end
     # A field is unreadable, or the answer is another read's.
-    @test_throws CommandError parse_answer("M%1-1--NOSUCH--10-20-0|")
-    @test_throws CommandError parse_answer("M%1-1-7---10-20-|")
-    @test_throws CommandError parse_answer("M%1-1---41-10-20-0|")
-    @test_throws CommandError parse_answer("N%1-1-7---10-20-0|")
+    @test_throws CommandError parse_answer("M%1-1--NOSUCH--10-20-0-1|")
+    @test_throws CommandError parse_answer("M%1-1-7---10-20--1|")
+    @test_throws CommandError parse_answer("M%1-1---41-10-20-0-1|")
+    @test_throws CommandError parse_answer("N%1-1-7---10-20-0-1|")
 end
 
 if !program_supported
@@ -548,19 +549,26 @@ exec $(repr(server.tmux)) "\$@"
                 end
                 # The replacement was not signalled.
                 @test holds() == replacement
-                # A replacement that has exited: tmux before 3.8 still names
-                # its process. tmux 3.8 names none for a dead pane, which is
-                # the limit the ProgramLost docstring states.
+                # A replacement that has exited is told apart by its command,
+                # also on tmux 3.8, which names no process for a dead pane.
+                exited() = startswith(only(holds()), "1")
                 native("respawn-pane", "-k", "-t", id, "sh", "-c", "exit 9")
-                deadline = time() + 10
-                while !startswith(only(holds()), "1") && time() < deadline
-                    sleep(0.1)
-                end
+                @test timedwait(exited, 30) === :ok
+                failure = program_failure(() -> fetch(program; timeout=3))
+                @test failure isa ProgramLost && failure.reason === :replaced
+            end
+            # The same command again, already over: tmux 3.8 has nothing left
+            # that tells it apart, which the ProgramLost docstring states.
+            with_program(server, ["sh", "-c", "exit 7"]) do program
+                wait(program; timeout=30)
+                id = string(program.pane.id)
+                native("respawn-pane", "-k", "-t", id)
+                state() = native("display-message", "-p", "-t", id, "#{pane_dead}")
+                @test timedwait(() -> state() == ["1"], 30) === :ok
                 if LibTmux._version_at_least(release, "3.8")
-                    @test only(holds()) == "1 "
-                    @test fetch(program; timeout=3).exitcode == 9
+                    @test fetch(program; timeout=30).exitcode == 7
                 else
-                    failure = program_failure(() -> fetch(program; timeout=3))
+                    failure = program_failure(() -> fetch(program; timeout=30))
                     @test failure isa ProgramLost && failure.reason === :replaced
                 end
             end
