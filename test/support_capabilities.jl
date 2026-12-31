@@ -67,12 +67,14 @@ using LibTmux
         @test LibTmux.MIRRORED_LAYOUT_MINIMUM_TMUX ==
               LibTmux._capability("layout-mirrored-main").since
         @test LibTmux.JSON_LAYOUT_MINIMUM_TMUX == LibTmux._capability("layout-json").since
+        @test LibTmux.PROGRAM_MINIMUM_TMUX == LibTmux._capability("program-owned").since
         # A capability that works from the floor on has no gate of its own:
         # its release is the floor constant that the version check reads.
-        for id in ("program-argv", "program-owned")
-            @test LibTmux._capability(id).since === LibTmux.MINIMUM_TMUX_VERSION
-            @test LibTmux._capability(id).error == "LibTmux.UnsupportedTmuxVersion"
-        end
+        argv = LibTmux._capability("program-argv")
+        @test argv.since === LibTmux.MINIMUM_TMUX_VERSION
+        @test argv.error == "LibTmux.UnsupportedTmuxVersion"
+        # So it lists no operation that the program run's own release refuses.
+        @test isdisjoint(argv.apis, LibTmux._capability("program-owned").apis)
     end
 
     # A development build ranks just below the release it names, so each
@@ -89,6 +91,9 @@ using LibTmux
         raw(words...) =
             version -> LibTmux._guard_raw_command(collect(String, words), version)
         layout(text) = version -> LibTmux._check_layout_version(text, version)
+        # The program gate reads the release its operation context checked.
+        program(version) =
+            LibTmux._require_program_release((; checked=Ref{Any}((; version, live=true))))
         # The release before a patch release is the one it patches.
         below(release) =
             occursin(r"[a-z]\z", release) ? release[1:(end-1)] : "next-" * release
@@ -107,7 +112,7 @@ using LibTmux
             "layout-mirrored-main" => layout("main-vertical-mirrored"),
             "layout-json" => layout("{\"layout\": {}}"),
             "program-argv" => LibTmux._require_supported,
-            "program-owned" => LibTmux._require_supported,
+            "program-owned" => program,
         )
         @test Set(keys(probes)) == Set(c.id for c in capabilities)
         for c in capabilities

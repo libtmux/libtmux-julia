@@ -37,8 +37,9 @@ struct _Workaround
 end
 
 const _CAPABILITIES = _Capability[
-    # The two program entries work from the floor on, so the floor check is
-    # their refusal and the floor constant is their release.
+    # A literal argv works from the floor on, so the floor check is its refusal
+    # and the floor constant is its release. The entry lists the creation
+    # operations only: the program run has its own entry and release.
     _Capability(
         "program-argv",
         "Literal program arguments",
@@ -53,9 +54,6 @@ const _CAPABILITIES = _Capability[
             "LibTmux.split_window",
             "LibTmux.respawn_pane",
             "LibTmux.respawn_window",
-            "LibTmux.start_program",
-            "LibTmux.run_program",
-            "LibTmux.with_program",
         ],
         [
             _CapabilityCommand("new-session"),
@@ -68,11 +66,11 @@ const _CAPABILITIES = _Capability[
     _Capability(
         "program-owned",
         "Owned programs",
-        "Run a program in a pane the call creates, wait for it to exit, read its exit status or signal and a bounded tail of its output, signal it on request and remove the pane afterwards. The status is read from the pane that remain-on-exit keeps.",
-        MINIMUM_TMUX_VERSION,
+        "Run a program in a pane the call creates, wait for it to exit, read its exit status or signal and a bounded tail of its output, signal it on request and remove the pane afterwards. The status is read from the pane that remain-on-exit keeps. Before tmux 3.6, a tmux built with utempter can leave that status empty after the program has exited.",
+        "3.6",
         String[],
         :refuse,
-        "LibTmux.UnsupportedTmuxVersion",
+        "LibTmux.UnsupportedCapability",
         ["LibTmux.start_program", "LibTmux.run_program", "LibTmux.with_program"],
         [
             _CapabilityCommand("new-session"),

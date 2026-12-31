@@ -1,7 +1,7 @@
 # Owned programs: a literal argv in a pane this package creates and keeps until
-# the program's exit has been read, on every supported release. The pane starts
-# with a placeholder so that `remain-on-exit` is set before the program can
-# exit; `respawn-pane -k` then replaces the placeholder with the program.
+# the program's exit has been read. The pane starts with a placeholder so that
+# `remain-on-exit` is set before the program can exit; `respawn-pane -k` then
+# replaces the placeholder with the program.
 
 # The placeholder needs only the shell the package already relies on. It waits
 # on the pane's terminal and prints nothing.
@@ -65,10 +65,9 @@ the pane's `history-limit` are gone and are not counted.
 
 The end of the output can be missing when the program exits right after
 writing, because tmux can close the pane's terminal before it has read all the
-program wrote. This was seen on every tmux release tested, 3.3a through 3.8,
-and more often before 3.7. The exit status and the signal are exact. Output
-that must be complete belongs to a program that stays until the output is on
-its screen.
+program wrote. This happens on tmux 3.8 too, and far more often before 3.7.
+The exit status and the signal are exact. Output that must be complete belongs
+to a program that stays until the output is on its screen.
 
 versionadded: 0.1.2
 """
@@ -130,9 +129,9 @@ function _program_signal(text::AbstractString)
 end
 
 # `nothing` while the program runs, else `(exitcode, termsignal)`. A pane can
-# be dead a moment before tmux has collected the status (3.3a reports the
-# closed terminal first), and then neither field is set yet: that is not an
-# exit to report.
+# be dead a moment before tmux has collected the status, because tmux closes
+# the terminal first, and then neither field is set yet: that is not an exit
+# to report.
 function _program_status(
     dead::AbstractString,
     status::AbstractString,
@@ -243,6 +242,15 @@ end
 _program_gone(result::CommandResult) =
     _screen_gone(decode_text(result.stderr; invalid=:replace)) !== nothing
 
+# The release the registry states for `program-owned`, read before any command
+# is sent, so a refused call creates no pane. A daemon below the library's own
+# floor is refused as every other operation refuses it.
+function _require_program_release(context)
+    release = _checked_release(context)
+    _require_supported(release)
+    _require_release(release, PROGRAM_MINIMUM_TMUX, :start_program, "an owned program")
+end
+
 """
     start_program(server, command; session=nothing, start_directory=nothing,
                   environment=(), timeout=5.0, cancel=nothing, strict=false)
@@ -259,6 +267,9 @@ With a `SessionRef` it is the only pane of a new detached window in that
 session. Either way `close` on the program removes exactly that pane, and tmux
 removes the window and the session with it only when the pane was the last
 thing in them.
+
+The daemon must be tmux 3.6 or later. An older one raises
+`UnsupportedCapability` before tmux is asked for a pane, so nothing is created.
 
 Arguments are checked before tmux is asked for anything, so an invalid
 `command` or `environment` raises `ArgumentError` and creates no pane. When
@@ -282,8 +293,9 @@ function start_program(
     launch = _creation_args(command, nothing, start_directory, environment)
     placeholder = _creation_args(_PROGRAM_PLACEHOLDER, nothing, nothing)
     template = _format_template(["pid", "start_time", "socket_path", "pane_id"])
+    context = _operation_context(server; kwargs...)
+    _require_program_release(context)
     if session === nothing
-        context = _operation_context(server; kwargs...)
         name = "libtmux-program-" * first(replace(string(uuid4()), "-" => ""), 16)
         args = ["new-session", "-d", "-P", "-F", template, "-s", name]
         expected = nothing

@@ -6,10 +6,7 @@
         "LibTmux.new_window",
         "LibTmux.split_window",
         "LibTmux.respawn_pane",
-        "LibTmux.respawn_window",
-        "LibTmux.start_program",
-        "LibTmux.run_program",
-        "LibTmux.with_program"
+        "LibTmux.respawn_window"
       ],
       "commands": [
         {
@@ -70,12 +67,12 @@
           "command": "kill-pane"
         }
       ],
-      "error": "LibTmux.UnsupportedTmuxVersion",
+      "error": "LibTmux.UnsupportedCapability",
       "handling": "refuse",
       "id": "program-owned",
       "name": "Owned programs",
-      "since": "3.3a",
-      "summary": "Run a program in a pane the call creates, wait for it to exit, read its exit status or signal and a bounded tail of its output, signal it on request and remove the pane afterwards. The status is read from the pane that remain-on-exit keeps."
+      "since": "3.6",
+      "summary": "Run a program in a pane the call creates, wait for it to exit, read its exit status or signal and a bounded tail of its output, signal it on request and remove the pane afterwards. The status is read from the pane that remain-on-exit keeps. Before tmux 3.6, a tmux built with utempter can leave that status empty after the program has exited."
     },
     {
       "apis": [

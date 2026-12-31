@@ -9,6 +9,7 @@ const CLIPBOARD_QUERY_MINIMUM_TMUX = _capability_since("clipboard-query")
 const LAYOUT_CHECKSUM_MINIMUM_TMUX = _capability_since("layout-without-checksum")
 const MIRRORED_LAYOUT_MINIMUM_TMUX = _capability_since("layout-mirrored-main")
 const JSON_LAYOUT_MINIMUM_TMUX = _capability_since("layout-json")
+const PROGRAM_MINIMUM_TMUX = _capability_since("program-owned")
 
 function _require_release(version, minimum, operation, what)
     version === nothing && return nothing

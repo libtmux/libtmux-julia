@@ -429,11 +429,14 @@ end
     end
 end
 
-@testset "owned programs are refused below the floor before any pane exists" begin
+@testset "owned programs are refused below their release before any pane exists" begin
     mktempdir(; prefix="ltj-feat-") do directory
         socket = joinpath(directory, "s")
         session = SessionRef(ServerIdentity(socket_path=socket, generation="1:2"), "\$0")
-        for release in ("3.3", "3.2a", "next-" * MINIMUM_TMUX_VERSION)
+        minimum = LibTmux.PROGRAM_MINIMUM_TMUX
+        # What each entry point raises on a daemon that reports `release`, and
+        # the calls that reached it beyond the release probe.
+        function attempted(release)
             script = release_client(directory, release; name="tmux-" * release)
             server = Server(socket_path=socket, tmux=script)
             attempts = (
@@ -442,28 +445,41 @@ end
                 () -> run_program(server, ["true"]),
                 () -> with_program(_ -> error("started"), server, ["true"]),
             )
-            for attempt in attempts
-                failure = try
+            failures = map(attempts) do attempt
+                try
                     attempt()
                 catch error
                     error
                 end
+            end
+            (failures, dispatched(script))
+        end
+        # Below the library floor the floor check answers.
+        for release in ("3.3", "3.2a", "next-" * MINIMUM_TMUX_VERSION)
+            failures, calls = attempted(release)
+            for failure in failures
                 @test failure isa UnsupportedTmuxVersion
                 failure isa UnsupportedTmuxVersion && @test failure.observed == release &&
                       failure.minimum == MINIMUM_TMUX_VERSION
             end
-            # The release probe was the only call: no pane was asked for.
-            @test isempty(dispatched(script))
+            @test isempty(calls)
         end
-        # At the floor the same call goes on to ask tmux for the pane.
-        floor = release_client(directory, MINIMUM_TMUX_VERSION; name="tmux-floor")
-        server = Server(socket_path=socket, tmux=floor)
-        failure = try
-            start_program(server, ["true"])
-        catch error
-            error
+        # From the floor to the registry release the capability is refused, and
+        # the release probe was the only call: no pane was asked for.
+        for release in (MINIMUM_TMUX_VERSION, "3.4", "3.5a", "next-" * minimum)
+            failures, calls = attempted(release)
+            for failure in failures
+                @test failure isa UnsupportedCapability &&
+                      failure.operation === :start_program
+                failure isa UnsupportedCapability && @test occursin(minimum, failure.detail)
+            end
+            @test isempty(calls)
         end
-        @test failure isa CommandError
-        @test any(call -> contains(call, "new-session"), dispatched(floor))
+        # At the registry release the same calls go on to ask tmux for the pane.
+        for release in (minimum, "3.8")
+            failures, calls = attempted(release)
+            @test all(failure -> failure isa CommandError, failures)
+            @test any(call -> contains(call, "new-session"), calls)
+        end
     end
 end

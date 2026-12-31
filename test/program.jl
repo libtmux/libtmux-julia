@@ -2,9 +2,17 @@ isdefined(Main, :OwnedTmux) || include("support/owned_tmux.jl")
 
 using Test, LibTmux
 
-# An owned program is read from a pane that tmux retains, so every case here
-# runs on each supported release. A program is a system tool called directly,
-# or a Julia stand-in where no tool has the behaviour.
+# An owned program is read from a pane that tmux retains. The cases run from the
+# release the capability registry states for it; an older daemon is asked for a
+# program through every entry point and must refuse without creating anything.
+# A program is a system tool called directly, or a Julia stand-in where no tool
+# has the behaviour.
+program_supported = LibTmux._version_at_least(
+    last(split(readchomp(`$(get(ENV, "LIBTMUX_TEST_TMUX", "tmux")) -V`))),
+    LibTmux.PROGRAM_MINIMUM_TMUX,
+)
+program_supported ||
+    @warn "owned-program tests skipped: the test tmux is below $(LibTmux.PROGRAM_MINIMUM_TMUX)"
 
 # A server with one session of the caller's own, which no program call may
 # remove, and tmux's own view of the server to check against.
@@ -35,7 +43,7 @@ end
     @test status("1", "", "TERM") == (nothing, 15)
     @test status("1", "", "kill") == (nothing, 9)
     @test status("1", "", "SIGUSR1") == (nothing, 30)
-    # tmux 3.3a reports a dead pane before it has collected the status.
+    # tmux reports a dead pane before it has collected the status.
     @test status("1", "", "") === nothing
     @test_throws ArgumentError status("1", "", "NOSUCH")
     @test_throws ArgumentError status("1", "seven", "")
@@ -64,15 +72,42 @@ end
     @test_throws CommandError parse_answer("N%1-1-7---10-20|")
 end
 
-@testset "owned programs" begin
+program_supported || @testset "an older tmux refuses owned programs" begin
+    program_server() do server, keep, native
+        # tmux's own view of the server: a refused call leaves it as it was.
+        listing() = (
+            sessions=native("list-sessions", "-F", "#{session_id} #{session_name}"),
+            windows=native("list-windows", "-a", "-F", "#{window_id}"),
+            panes=native("list-panes", "-a", "-F", "#{pane_id} #{pane_dead}"),
+        )
+        before = listing()
+        @test before.sessions == [string(keep.id) * " keep"]
+        @test length(before.windows) == 1 && endswith(only(before.panes), " 0")
+        attempts = (
+            () -> start_program(server, ["true"]),
+            () -> start_program(server, ["true"]; session=keep),
+            () -> run_program(server, ["true"]),
+            () -> with_program(_ -> error("started"), server, ["true"]),
+        )
+        for attempt in attempts
+            failure = program_failure(attempt)
+            @test failure isa UnsupportedCapability && failure.operation === :start_program
+            failure isa UnsupportedCapability &&
+                @test occursin(LibTmux.PROGRAM_MINIMUM_TMUX, failure.detail)
+            @test listing() == before
+        end
+    end
+end
+
+program_supported && @testset "owned programs" begin
     program_server() do server, keep, native
         panes_now() = native("list-panes", "-a", "-F", "#{pane_id}")
         sessions_now() = native("list-sessions", "-F", "#{session_name}")
         windows_kept() = native("list-windows", "-t", string(keep.id), "-F", "#{window_id}")
         entry = panes_now()
 
-        # On every release tested, tmux can drop the end of the output of a
-        # program that exits right after writing. A program whose output is
+        # tmux can drop the end of the output of a program that exits right
+        # after writing. A program whose output is
         # asserted here stays until `marker` is on its screen and exits when a
         # key arrives.
         function shown(command, marker)
