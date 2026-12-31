@@ -11,7 +11,8 @@ it, and a tail of its output cut to `max_bytes`. `start_program` returns a
 screen while it runs. `wait`, `fetch`, `kill` and `close` act on the handle,
 and `with_program` closes it after a block. No shell reads the argv, so each
 argument reaches the program unchanged. Closing removes the program's pane and
-nothing else.
+nothing else. `max_bytes=0` reads the exit status alone. When the pane is gone
+or holds another process, `wait`, `fetch` and `kill` raise `ProgramLost`.
 
 The three calls need tmux 3.7 or newer. An older daemon raises
 `UnsupportedCapability` before any pane exists; the rest of the library keeps
