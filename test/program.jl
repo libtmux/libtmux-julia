@@ -56,8 +56,10 @@ end
     @test running.status === nothing && running.pid == 41
     @test parse_answer("M%1-1---41-10-20|").status === nothing
     @test_throws StaleReference parse_answer("M%1-1-7---10-21|")
-    # The pane is gone, a field is unreadable, or the answer is another read's.
+    # The pane is gone, the answer names another pane, a field is unreadable,
+    # or the answer is another read's.
     @test_throws CommandError parse_answer("M------10-20|")
+    @test_throws CommandError parse_answer("M%2-1-7---10-20|")
     @test_throws CommandError parse_answer("M%1-1--NOSUCH--10-20|")
     @test_throws CommandError parse_answer("N%1-1-7---10-20|")
 end
