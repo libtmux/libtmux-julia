@@ -64,6 +64,7 @@ release. Ordinary subprocess operations stay available on 3.3a.
 | `break-pane` without a window name | Not tmux 3.7 | Refused for that exact release, which stops on it and ignores `-n`, so `break_pane` renames the window afterwards | Tested on 3.7 |
 | Mirrored layouts | tmux 3.5 | Refused before dispatch | Tested |
 | JSON layouts | tmux 3.8 | Refused before dispatch | Tested |
+| Owned programs: `run_program`, `start_program` and `with_program` | tmux 3.6 | Refused before any pane exists | Tested on every CI release |
 
 Short control attaches crash tmux servers before 3.7, which is why acquisition
 is decided first. Exact-name buffer deletion can act on an unrelated buffer
@@ -71,15 +72,21 @@ before 3.4 when the name is missing. Layout strings are validated before
 dispatch on every release, because 3.3a stops on an invalid one.
 
 Owned programs ([`run_program`](@ref), [`start_program`](@ref) and
-[`with_program`](@ref)) need no newer daemon: they read the exit status from
-the pane that `remain-on-exit` keeps, which every supported release reports.
+[`with_program`](@ref)) read the exit status from the pane that
+`remain-on-exit` keeps. Before tmux 3.6, a tmux built with utempter can leave
+that status empty after the program has exited, until another child of the
+server exits; 3.6 collects every child after it removes the login record
+([3.5 `server-fn.c`](https://github.com/tmux/tmux/blob/3.5/server-fn.c#L318-L326),
+[3.6 `server-fn.c`](https://github.com/tmux/tmux/blob/3.6/server-fn.c#L320-L329)).
+The library does not repair that, which is why owned programs need 3.6.
+
 The end of a program's output can be missing from [`ProgramResult`](@ref) when
-the program exits right after writing. This was seen on every tmux release
-tested, 3.3a through 3.8, and more often before 3.7; the exit status and signal
-are exact. tmux marks the pane exited when it collects the program
-([3.3a `server.c`](https://github.com/tmux/tmux/blob/3.3a/server.c#L481-L502))
+the program exits right after writing. This was seen on tmux 3.8 too, and far
+more often before 3.7; the exit status and signal are exact. tmux marks the
+pane exited when it collects the program
+([3.6 `server.c`](https://github.com/tmux/tmux/blob/3.6/server.c#L484-L507))
 and closes the pane's terminal
-([3.3a `server-fn.c`](https://github.com/tmux/tmux/blob/3.3a/server-fn.c#L319-L327))
+([3.6 `server-fn.c`](https://github.com/tmux/tmux/blob/3.6/server-fn.c#L320-L329))
 unless it then sees bytes pending there. Through 3.6b it looks for pending
 bytes only when the pane has a pipe open
 ([3.6b `window.c`](https://github.com/tmux/tmux/blob/3.6b/window.c#L370-L384)),
