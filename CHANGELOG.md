@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+#### `run_program` runs an argv and reports how it ended
+
+`run_program(server, argv)` runs a program in a pane of its own, waits for it
+to exit and returns a `ProgramResult`: the exit status or the signal that ended
+it, and a tail of its output cut to `max_bytes`. `start_program` returns a
+`Program` handle instead, for a program that needs input or a look at its
+screen while it runs. `wait`, `fetch`, `kill` and `close` act on the handle,
+and `with_program` closes it after a block. No shell reads the argv, so each
+argument reaches the program unchanged. Closing removes the program's pane and
+nothing else.
+
+The status comes from the pane that tmux keeps under `remain-on-exit`, so this
+works on every supported release, 3.3a included. Before tmux 3.7 a burst of
+output written just before the exit can lose its end. `capabilities.json` lists
+the feature as `program-argv` and `program-owned`. (#152)
+
 #### `libtmux-mcp` requires `ModelContextProtocol` `0.7.3`
 
 `LibTmuxMCP` pins `ModelContextProtocol` to `=0.7.3` (previously `=0.7.1`). That
