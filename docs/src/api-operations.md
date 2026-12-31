@@ -21,9 +21,10 @@ returns a [`Program`](@ref) for a program that needs input or a look at its
 screen while it runs, and [`with_program`](@ref) closes that handle after a
 block. A `Program` takes `wait`, `fetch`, `kill` and `close`. No shell reads
 the argv, and the exit status comes from the pane tmux keeps, so this works on
-every supported release. On tmux 3.3a through 3.6b the last output of a program
-that writes and exits at once can be missing, while the exit status and signal
-are exact; the [compatibility page](compatibility.md) links the tmux source.
+every supported release. The end of a program's output can be missing when the
+program exits right after writing, on every tmux release tested (3.3a through
+3.8) and more often before 3.7, while the exit status and signal are exact; the
+[compatibility page](compatibility.md) links the tmux source.
 
 ```@autodocs
 Modules = [LibTmux]

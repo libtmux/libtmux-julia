@@ -71,9 +71,10 @@ end
         windows_kept() = native("list-windows", "-t", string(keep.id), "-F", "#{window_id}")
         entry = panes_now()
 
-        # tmux 3.3a through 3.6b can drop the last output of a program that
-        # writes and exits at once. A program whose output is asserted here
-        # stays until `marker` is on its screen and exits when a key arrives.
+        # On every release tested, tmux can drop the end of the output of a
+        # program that exits right after writing. A program whose output is
+        # asserted here stays until `marker` is on its screen and exits when a
+        # key arrives.
         function shown(command, marker)
             with_program(server, command) do program
                 wait_for_text(server, program.pane, marker; baseline=true, timeout=60)
@@ -161,7 +162,7 @@ end
         end
 
         # The program stays after its output so that tmux has read all of it:
-        # before 3.7 tmux drops what the terminal still holds at the exit.
+        # tmux can drop what the terminal still holds at the exit.
         @testset "the output is a bounded tail" begin
             mktempdir(; prefix="ltj-program-") do directory
                 file = joinpath(directory, "lines")

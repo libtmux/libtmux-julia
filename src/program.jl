@@ -63,10 +63,12 @@ rows below the last line removed. It is cut to a tail of at most `max_bytes`
 bytes, and `dropped_bytes` counts the bytes cut from its head. Lines that left
 the pane's `history-limit` are gone and are not counted.
 
-On tmux 3.3a through 3.6b the last output of a program that writes and exits
-at once can be missing: tmux closes the pane's terminal when it collects the
-exit, without reading what the terminal still holds. The exit status and the
-signal are exact on every release.
+The end of the output can be missing when the program exits right after
+writing, because tmux can close the pane's terminal before it has read all the
+program wrote. This was seen on every tmux release tested, 3.3a through 3.8,
+and more often before 3.7. The exit status and the signal are exact. Output
+that must be complete belongs to a program that stays until the output is on
+its screen.
 
 versionadded: 0.1.2
 """
