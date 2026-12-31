@@ -150,10 +150,10 @@ removes the pane, which is the one `start_program` created.
 `start_program` records the process ID tmux gives for the pane, and every read
 compares it with the one tmux then names. Before tmux 3.8 a pane names its
 process after the process has exited too, so a replacement is told apart
-whether it runs or has exited. tmux 3.8 names no process for a pane whose
-process has exited or has closed the pane's terminal. There a replacement
-that runs is told apart, and one that has itself exited before the next read
-is not: `fetch` then reports the replacement's status.
+whether it runs or has exited. tmux 3.8 names no process once the pane's
+terminal is closed. There a replacement that holds the terminal is told apart,
+and one that has exited or closed the terminal before the next read is not:
+`fetch` then reports the replacement's status.
 
 versionadded: 0.1.2
 """
@@ -181,10 +181,9 @@ function _program_signal(text::AbstractString)
     findfirst(==(name), _PROGRAM_SIGNALS)
 end
 
-# `nothing` while the program runs, else `(exitcode, termsignal)`. A pane can
-# be dead a moment before tmux has collected the status, because tmux closes
-# the terminal first, and then neither field is set yet: that is not an exit
-# to report.
+# `nothing` while the program runs, else `(exitcode, termsignal)`. tmux calls a
+# pane dead once it has closed the terminal and collected the status, so a dead
+# pane holds one of the two.
 function _program_status(
     dead::AbstractString,
     status::AbstractString,
@@ -197,7 +196,6 @@ function _program_status(
         number === nothing && throw(ArgumentError("unreadable signal"))
         return (nothing, number)
     end
-    isempty(status) && return nothing
     code = tryparse(Int, status)
     code === nothing && throw(ArgumentError("unreadable exit status"))
     (code, nothing)
@@ -236,12 +234,10 @@ function _program_parse(
     # with empty fields when no client is attached.
     id == target || throw(ProgramLost(target, :pane_gone))
     # The pane must still hold the process that was started. tmux 3.8 names no
-    # process for a dead pane, and names one for every running pane.
-    if isempty(pane_pid)
-        dead == "1" || throw(CommandError(result, "program"))
-    else
-        pane_pid == string(started) || throw(ProgramLost(target, :replaced))
-    end
+    # process once the terminal is closed: at every exit, and while a program
+    # that closed it runs on.
+    named = !isempty(pane_pid)
+    named && pane_pid != string(started) && throw(ProgramLost(target, :replaced))
     state = try
         _program_status(dead, status, signal)
     catch error
@@ -250,7 +246,6 @@ function _program_parse(
     end
     rows = tryparse(Int, history)
     rows === nothing && throw(CommandError(result, "program"))
-    named = !isempty(pane_pid)
     (; status=state, named, history=rows, bytes=result.stdout)
 end
 
@@ -295,14 +290,17 @@ function _program_sleep(delay, cancel)
     nothing
 end
 
-function _program_wait(program::Program, context, interval)
+# Read the pane's state every `interval` seconds until it satisfies `done`.
+function _program_wait(done, program::Program, context, interval)
     while true
         read = _program_read(program, context)
-        read.status === nothing || return read
+        done(read) && return read
         remaining = _snapshot_remaining(context.started, context.budget)
         _program_sleep(min(interval, remaining), context.cancel)
     end
 end
+
+_program_exited(read) = read.status !== nothing
 
 function _program_output(bytes)
     text = rstrip(decode_text(bytes; invalid=:replace), '\n')
@@ -317,10 +315,10 @@ end
 function _program_fetch(program::Program, context, interval, limit)
     rows = cld(limit, 80)
     while true
-        _program_wait(program, context, interval)
+        _program_wait(_program_exited, program, context, interval)
         read = _program_read(program, context; rows)
         # No status in this read: wait for one again.
-        read.status === nothing && continue
+        _program_exited(read) || continue
         text = _program_output(read.bytes)
         if limit > 0 && ncodeunits(text) <= limit && rows < read.history
             rows = min(read.history, 2 * rows)
@@ -452,7 +450,7 @@ function Base.wait(program::Program; timeout::Real=5.0, interval::Real=0.05, can
     delay, budget = _screen_interval(interval, timeout)
     _program_open(program)
     context = _operation_context(getfield(program, :_server); timeout=budget, cancel)
-    _program_wait(program, context, delay)
+    _program_wait(_program_exited, program, context, delay)
     nothing
 end
 
@@ -496,11 +494,13 @@ whether the pane still runs the process [`start_program`](@ref) recorded, and
 only then signals that one process from this process, so the tmux server must
 share this process's host and process namespace. A pane that holds another
 process raises [`ProgramLost`](@ref) and nothing is signalled. A program that
-has already exited is left alone, and so is one tmux names no process for:
-tmux 3.8 names none once the program has closed the pane's terminal. The call
-does not wait: use `wait` or `fetch` afterwards, which report the signal when
-it ended the program. A program that handles `signum` and keeps running is
-still running.
+has already exited is left alone. The call does not wait for the signal to act:
+use `wait` or `fetch` afterwards, which report the signal when it ended the
+program. A program that handles `signum` and keeps running is still running.
+
+tmux 3.8 names no process for a program that has closed the pane's terminal
+and runs on. `kill` then signals nothing: it raises `DeadlineExceeded` when
+`timeout` passes before the program has exited.
 
 versionadded: 0.1.2
 """
@@ -514,10 +514,12 @@ function Base.kill(
         throw(ArgumentError("signal must be in 1:64"))
     _program_open(program)
     context = _operation_context(getfield(program, :_server); timeout, cancel)
-    read = _program_read(program, context)
-    # Signal only a process tmux has not collected, whose ID is therefore
-    # still its own, and only when this read named it as the recorded one.
-    read.status === nothing && read.named || return nothing
+    # Signal only a process that a read named as the recorded one and that tmux
+    # had not collected, whose ID was therefore still its own.
+    read = _program_wait(program, context, 0.05) do read
+        _program_exited(read) || read.named
+    end
+    _program_exited(read) && return nothing
     code = ccall(:uv_kill, Cint, (Cint, Cint), getfield(program, :_pid), signum)
     code == 0 || code == Base.UV_ESRCH || throw(SystemError("kill", -code))
     nothing

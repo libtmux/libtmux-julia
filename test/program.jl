@@ -47,8 +47,8 @@ end
     @test status("1", "", "TERM") == (nothing, 15)
     @test status("1", "", "kill") == (nothing, 9)
     @test status("1", "", "SIGUSR1") == (nothing, 30)
-    # tmux reports a dead pane before it has collected the status.
-    @test status("1", "", "") === nothing
+    # A dead pane holds a status or a signal.
+    @test_throws ArgumentError status("1", "", "")
     @test_throws ArgumentError status("1", "", "NOSUCH")
     @test_throws ArgumentError status("1", "seven", "")
     @test_throws ArgumentError status("2", "", "")
@@ -66,17 +66,15 @@ end
     @test parse_answer("M%1-1--TERM-41-10-20-0|").status == (nothing, 15)
     running = parse_answer("M%1-0---41-10-20-0|")
     @test running.status === nothing && running.named
-    # Dead and not collected: named before tmux 3.8, unnamed on 3.8.
-    @test parse_answer("M%1-1---41-10-20-0|").named
-    unnamed = parse_answer("M%1-1----10-20-0|")
+    # tmux 3.8 names no process once the terminal is closed, and the program
+    # can still run.
+    unnamed = parse_answer("M%1-0----10-20-0|")
     @test unnamed.status === nothing && !unnamed.named
     # Another process in the pane, running or exited, is not the program.
     for line in ("M%1-0---42-10-20-0|", "M%1-1-7--42-10-20-0|")
         failure = program_failure(() -> parse_answer(line))
         @test failure isa ProgramLost && failure.reason === :replaced
     end
-    # A running pane names its process on every release.
-    @test_throws CommandError parse_answer("M%1-0----10-20-0|")
     @test_throws StaleReference parse_answer("M%1-1-7---10-21-0|")
     # The pane is gone: tmux answers with empty fields, or for another pane
     # when a client is attached.
@@ -88,6 +86,7 @@ end
     # A field is unreadable, or the answer is another read's.
     @test_throws CommandError parse_answer("M%1-1--NOSUCH--10-20-0|")
     @test_throws CommandError parse_answer("M%1-1-7---10-20-|")
+    @test_throws CommandError parse_answer("M%1-1---41-10-20-0|")
     @test_throws CommandError parse_answer("N%1-1-7---10-20-0|")
 end
 
@@ -130,6 +129,7 @@ end
         sessions_now() = native("list-sessions", "-F", "#{session_name}")
         windows_kept() = native("list-windows", "-t", string(keep.id), "-F", "#{window_id}")
         entry = panes_now()
+        release = last(split(readchomp(`$(server.tmux) -V`)))
 
         # tmux can drop the end of the output of a program that exits right
         # after writing. A program whose output is asserted here stays until
@@ -168,6 +168,35 @@ end
                 kill(program, Base.SIGKILL)
                 @test fetch(program; timeout=30).termsignal == Base.SIGKILL
                 @test_throws ArgumentError kill(program, 0)
+            end
+        end
+
+        @testset "a program that closes its terminal is still observed" begin
+            mktempdir(; prefix="ltj-program-") do directory
+                closed, leave = joinpath(directory, "closed"), joinpath(directory, "leave")
+                # tmux hangs the program up when it closes the terminal.
+                script =
+                    "trap '' HUP; exec </dev/null >/dev/null 2>&1; : > \"\$1\"; " *
+                    "while [ ! -e \"\$2\" ]; do sleep 0.1; done; exit 5"
+                with_program(server, ["sh", "-c", script, "sh", closed, leave]) do program
+                    id = string(program.pane.id)
+                    fields = "#{pane_dead} #{pane_pid}"
+                    holds() = only(native("display-message", "-p", "-t", id, fields))
+                    @test timedwait(() -> ispath(closed), 30) === :ok
+                    if LibTmux._version_at_least(release, "3.8")
+                        # tmux 3.8 names no process now, so there is nothing
+                        # to signal, and the program has not exited.
+                        @test timedwait(() -> holds() == "0 ", 30) === :ok
+                        unsent = program_failure(() -> kill(program; timeout=1))
+                        @test unsent isa DeadlineExceeded && holds() == "0 "
+                    else
+                        @test startswith(holds(), "0 ") && holds() != "0 "
+                    end
+                    waited = program_failure(() -> wait(program; timeout=1))
+                    @test waited isa DeadlineExceeded
+                    touch(leave)
+                    @test fetch(program; timeout=30).exitcode == 5
+                end
             end
         end
 
@@ -282,7 +311,8 @@ end
         end
 
         @testset "blank rows at the end do not hide the tail" begin
-            blanks = ["sh", "-c", "printf 'needle\\n'; yes '' | head -n 200; sleep 1; exit 4"]
+            script = "printf 'needle\\n'; yes '' | head -n 200; sleep 1; exit 4"
+            blanks = ["sh", "-c", script]
             with_program(server, blanks) do program
                 result = fetch(program; max_bytes=6, timeout=60)
                 @test result.exitcode == 4
@@ -384,7 +414,6 @@ end
                 while !startswith(only(holds()), "1") && time() < deadline
                     sleep(0.1)
                 end
-                release = last(split(readchomp(`$(server.tmux) -V`)))
                 if LibTmux._version_at_least(release, "3.8")
                     @test only(holds()) == "1 "
                     @test fetch(program; timeout=3).exitcode == 9
