@@ -713,6 +713,17 @@ function run_contextual_snippets(entries)
         last(split(readchomp(`$tmux_executable -V`))),
         Base.invokelatest(getproperty, LibTmux, :CONTROL_MINIMUM_TMUX),
     )
+    # Owned programs have a release of their own; the fence that runs one is
+    # reported as skipped below it.
+    program_minimum = Base.invokelatest(getproperty, LibTmux, :PROGRAM_MINIMUM_TMUX)
+    programs = Base.invokelatest(
+        LibTmux._version_at_least,
+        last(split(readchomp(`$tmux_executable -V`))),
+        program_minimum,
+    )
+    skipped = Set{Tuple{String,Int}}()
+    control || union!(skipped, [("README.md", 7), ("README.md", 11)])
+    programs || push!(skipped, ("src/program.jl", 1))
     # Only checked-in example source is executed; no caller data becomes code.
     Base.invokelatest() do
         mktempdir(; prefix="ltj-doc-readme-") do directory
@@ -772,9 +783,16 @@ function run_contextual_snippets(entries)
             @assert columns.id == [pane.id]
             @assert columns.current_command == [pane.current_command]
             execute(("src/operations.jl", 1))
-            # The status alone: the pane can miss the end of the output of
-            # a program that exits right after writing.
-            @assert first(execute(("src/program.jl", 1))) == 0
+            if programs
+                # The status alone: the pane can miss the end of the output of
+                # a program that exits right after writing.
+                @assert first(execute(("src/program.jl", 1))) == 0
+            else
+                println(
+                    "SKIPPED src/program.jl fence 1: owned programs need tmux ",
+                    program_minimum,
+                )
+            end
             formats = execute(("src/formats.jl", 1))
             @assert length(formats) == 3
             @assert formats[1].value == pane.width && formats[2].value === true
@@ -817,10 +835,7 @@ function run_contextual_snippets(entries)
         end
     end
     @assert !ispath(endpoint[])
-    @assert executed == Set(
-        key for
-        key in keys(selected) if control || !(key in (("README.md", 7), ("README.md", 11)))
-    )
+    @assert executed == setdiff(Set(keys(selected)), skipped)
     for key in sort!(collect(executed))
         problem =
             output_difference(selected[key], documented_output(selected[key]), printed[key])
@@ -832,6 +847,7 @@ function run_contextual_snippets(entries)
         length(executed),
         " exact contextual fences and owned cleanup",
         control ? "" : " (control fences skipped)",
+        programs ? "" : " (program fence skipped)",
     )
 end
 
