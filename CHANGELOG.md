@@ -14,9 +14,10 @@ argument reaches the program unchanged. Closing removes the program's pane and
 nothing else.
 
 The status comes from the pane that tmux keeps under `remain-on-exit`, so this
-works on every supported release, 3.3a included. Before tmux 3.7 a burst of
-output written just before the exit can lose its end. `capabilities.json` lists
-the feature as `program-argv` and `program-owned`. (#152)
+works on every supported release, 3.3a included. On tmux 3.3a through 3.6b the
+last output of a program that writes and exits at once can be missing; the exit
+status and signal are exact. `capabilities.json` lists the feature as
+`program-argv` and `program-owned`. (#152)
 
 #### `libtmux-mcp` requires `ModelContextProtocol` `0.7.3`
 
