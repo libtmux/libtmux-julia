@@ -58,6 +58,9 @@
           ]
         },
         {
+          "command": "run-shell"
+        },
+        {
           "command": "run-shell",
           "flags": [
             "-C"

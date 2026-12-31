@@ -65,11 +65,11 @@ end
     @test parse_answer("M%1-1-7---10-20-0-1|").status == (7, nothing)
     @test parse_answer("M%1-1--TERM-41-10-20-0-1|").status == (nothing, 15)
     running = parse_answer("M%1-0---41-10-20-0-1|")
-    @test running.status === nothing && running.named
+    @test running.status === nothing
     # tmux 3.8 names no process once the terminal is closed, and the program
     # can still run.
     unnamed = parse_answer("M%1-0----10-20-0-1|")
-    @test unnamed.status === nothing && !unnamed.named
+    @test unnamed.status === nothing
     # Another process in the pane, running or exited, is not the program.
     # Without a named process the command still tells it apart.
     for line in ("M%1-0---42-10-20-0-1|", "M%1-1-7--42-10-20-0-1|", "M%1-1-7---10-20-0-0|")
@@ -132,6 +132,14 @@ end
         entry = panes_now()
         release = last(split(readchomp(`$(server.tmux) -V`)))
 
+        # What tmux answers to the check it makes before it sends a signal.
+        function signals_reach(program)
+            pane, pid = getfield(program, :_pane), getfield(program, :_pid)
+            check = LibTmux._program_held(pane, pid)
+            answer = "display-message -p held"
+            native("if-shell", "-F", "-t", string(pane.id), check, answer) == ["held"]
+        end
+
         # tmux can drop the end of the output of a program that exits right
         # after writing. A program whose output is asserted here stays until
         # `marker` is on its screen and exits when a key arrives.
@@ -185,11 +193,8 @@ end
                     holds() = only(native("display-message", "-p", "-t", id, fields))
                     @test timedwait(() -> ispath(closed), 30) === :ok
                     if LibTmux._version_at_least(release, "3.8")
-                        # tmux 3.8 names no process now, so there is nothing
-                        # to signal, and the program has not exited.
+                        # tmux 3.8 names no process now.
                         @test timedwait(() -> holds() == "0 ", 30) === :ok
-                        unsent = program_failure(() -> kill(program; timeout=1))
-                        @test unsent isa DeadlineExceeded && holds() == "0 "
                     else
                         @test startswith(holds(), "0 ") && holds() != "0 "
                     end
@@ -197,6 +202,50 @@ end
                     @test waited isa DeadlineExceeded
                     touch(leave)
                     @test fetch(program; timeout=30).exitcode == 5
+                end
+            end
+        end
+
+        @testset "a program that closes its terminal can be ended" begin
+            mktempdir(; prefix="ltj-program-") do directory
+                # Ignores the hangup, writes its process ID and closes its
+                # descriptors. It ends by itself when the directory goes.
+                detached(name, signals) = [
+                    "sh",
+                    "-c",
+                    "trap '' $signals; echo \$\$ > \"\$1.new\"; exec <&- >&- 2>&-; " *
+                    "mv \"\$1.new\" \"\$1\"; while [ -d \"\$2\" ]; do sleep 0.1; done",
+                    "sh",
+                    joinpath(directory, name),
+                    directory,
+                ]
+                function alive(name)
+                    pid = parse(Int, readchomp(joinpath(directory, name)))
+                    ccall(:uv_kill, Cint, (Cint, Cint), pid, 0) == 0
+                end
+                with_program(server, detached("killed", "HUP")) do program
+                    file = joinpath(directory, "killed")
+                    @test timedwait(() -> ispath(file), 30) === :ok
+                    id = string(program.pane.id)
+                    named = LibTmux._version_at_least(release, "3.8") ? "0 0" : "0 1"
+                    fields = "#{pane_dead} #{?pane_pid,1,0}"
+                    holds() = only(native("display-message", "-p", "-t", id, fields))
+                    @test timedwait(() -> holds() == named, 30) === :ok
+                    if named == "0 0"
+                        # With no process named, tmux signals the recorded ID.
+                        # No process has this one, so the signal is refused.
+                        pid = getfield(program, :_pid)
+                        setfield!(program, :_pid, 99999999)
+                        refused = program_failure(() -> kill(program))
+                        setfield!(program, :_pid, pid)
+                        @test refused isa CommandError && refused.command == "kill"
+                    end
+                    @test alive("killed") && signals_reach(program)
+                    @test kill(program) === nothing
+                    @test fetch(program; timeout=30).termsignal == Base.SIGTERM
+                    # Once collected, the process ID is not signalled again.
+                    @test !alive("killed") && !signals_reach(program)
+                    @test kill(program) === nothing
                 end
             end
         end
@@ -540,7 +589,9 @@ exec $(repr(server.tmux)) "\$@"
                 fields = "#{pane_dead} #{pane_pid}"
                 holds() = native("display-message", "-p", "-t", id, fields)
                 started = holds()
+                @test signals_reach(program)
                 native("respawn-pane", "-k", "-t", id, "sleep", "200")
+                @test !signals_reach(program)
                 replacement = holds()
                 @test startswith(only(replacement), "0 ") && replacement != started
                 calls = (

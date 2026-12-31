@@ -98,8 +98,11 @@ exit too
 tmux 3.8 names none once the pane's terminal is closed
 ([3.8 `format.c`](https://github.com/tmux/tmux/blob/3.8/format.c#L2579-L2585)).
 There `fetch` cannot tell the program from a second run of the same command
-that has already exited, and `kill` signals nothing while a program that closed
-its terminal runs on.
+that has already exited. `kill` still reaches a program that closed its terminal
+and runs on: tmux sets `pane_dead` only with the status it collected
+([3.8 `format.c`](https://github.com/tmux/tmux/blob/3.8/format.c#L2255-L2300),
+[3.8 `server.c`](https://github.com/tmux/tmux/blob/3.8/server.c#L489-L514)), and
+until then the recorded process ID cannot pass to another process.
 
 The raw command paths meet the same requirements as the typed operations: a
 command line given to `run_command`, `run_batch` or `run_group` is resolved the
