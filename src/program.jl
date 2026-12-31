@@ -80,7 +80,7 @@ counted.
 
 The end of the output can be missing when the program exits right after
 writing, because tmux can close the pane's terminal before it has read all the
-program wrote. This was seen on tmux 3.7c and on 3.8.
+program wrote. This was seen on tmux 3.7, 3.7c and 3.8.
 The exit status and the signal are exact. Output that must be complete belongs
 to a program that stays until the output is on its screen, as the example of
 [`with_program`](@ref) does.

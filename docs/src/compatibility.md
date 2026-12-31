@@ -87,7 +87,7 @@ which is why owned programs need 3.7.
 
 The end of a program's output can still be missing from
 [`ProgramResult`](@ref) when the program exits right after writing. This was
-seen on tmux 3.7c and on 3.8, so that look does not always see what the
+seen on tmux 3.7, 3.7c and 3.8, so that look does not always see what the
 program wrote; why is not established. The exit status and signal are exact. A
 program whose output must be complete stays until the output is on its screen.
 
