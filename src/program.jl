@@ -409,7 +409,8 @@ function _program_abandon(server::Server, name)
         throw(CommandError(listed, "start_program"))
     for id in unique(split(decode_text(listed.stdout; invalid=:replace), '\n'))
         occursin(r"^%[0-9]+$", id) || continue
-        _operation_command(context, "if-shell", "-F", "-t", id, named, "kill-pane -t " * id)
+        id, kill = String(id), "kill-pane -t " * id
+        _operation_command(context, "if-shell", "-F", "-t", id, named, kill)
     end
     nothing
 end
