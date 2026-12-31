@@ -356,6 +356,13 @@ const DOC_SNIPPETS = Dict(
         source="",
         note="Owned server and exact pane reference",
     ),
+    ("src/program.jl", 1) => (
+        kind=:executable,
+        gate=:context,
+        fingerprint="bb5d7d42fc82053771e86c4c49d85b834b11fb95986c78f243cac608444268dc",
+        source="",
+        note="Owned server; a literal argv run to its exit status and output",
+    ),
 )
 
 const DOC_PROGRAMS = Dict(
@@ -765,6 +772,7 @@ function run_contextual_snippets(entries)
             @assert columns.id == [pane.id]
             @assert columns.current_command == [pane.current_command]
             execute(("src/operations.jl", 1))
+            @assert execute(("src/program.jl", 1)) == (0, "a b|x;|\n")
             formats = execute(("src/formats.jl", 1))
             @assert length(formats) == 3
             @assert formats[1].value == pane.width && formats[2].value === true

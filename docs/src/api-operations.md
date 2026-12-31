@@ -13,6 +13,23 @@ Private = false
 Order = [:module, :type, :function]
 ```
 
+## Owned programs
+
+Run a program from an argv vector in a pane the call creates, and read how it
+ended. [`run_program`](@ref) does the whole run; [`start_program`](@ref)
+returns a [`Program`](@ref) for a program that needs input or a look at its
+screen while it runs, and [`with_program`](@ref) closes that handle after a
+block. A `Program` takes `wait`, `fetch`, `kill` and `close`. No shell reads
+the argv, and the exit status comes from the pane tmux keeps, so this works on
+every supported release.
+
+```@autodocs
+Modules = [LibTmux]
+Pages = ["src/program.jl"]
+Private = false
+Order = [:module, :type, :function]
+```
+
 ## Pane input, capture, and paste buffers
 
 `BufferRef(identity, BufferID(name))` binds a buffer name to an observed

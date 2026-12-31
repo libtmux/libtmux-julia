@@ -70,6 +70,15 @@ is decided first. Exact-name buffer deletion can act on an unrelated buffer
 before 3.4 when the name is missing. Layout strings are validated before
 dispatch on every release, because 3.3a stops on an invalid one.
 
+Owned programs ([`run_program`](@ref), [`start_program`](@ref) and
+[`with_program`](@ref)) need no newer daemon: they read the exit status from
+the pane that `remain-on-exit` keeps, which every supported release reports.
+Before tmux 3.7 a burst of output written just before the exit can lose its
+end, because tmux closes the pane's terminal when it collects the exit without
+reading what the terminal still holds
+([3.6b `window.c`](https://github.com/tmux/tmux/blob/3.6b/window.c#L370-L384),
+[3.7 `window.c`](https://github.com/tmux/tmux/blob/3.7/window.c#L372-L384)).
+
 The raw command paths meet the same requirements as the typed operations: a
 command line given to `run_command`, `run_batch` or `run_group` is resolved the
 way tmux resolves it, including aliases, unique prefixes and `;` lists, before

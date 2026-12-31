@@ -1,0 +1,524 @@
+# Owned programs: a literal argv in a pane this package creates and keeps until
+# the program's exit has been read, on every supported release. The pane starts
+# with a placeholder so that `remain-on-exit` is set before the program can
+# exit; `respawn-pane -k` then replaces the placeholder with the program.
+
+# The placeholder needs only the shell the package already relies on. It waits
+# on the pane's terminal and prints nothing.
+const _PROGRAM_PLACEHOLDER = ["/bin/sh", "-c", "read -r hold"]
+const _PROGRAM_FIELDS =
+    "#{q:pane_id}-#{q:pane_dead}-#{q:pane_dead_status}-#{q:pane_dead_signal}-" *
+    "#{q:pane_pid}-#{q:pid}-#{q:start_time}|"
+
+# tmux reports the signal that ended a program as a number, or as the
+# platform's name for it where the C library has `sys_signame` (macOS and the
+# BSDs). The names are in that family's numbering, where each is its index.
+const _PROGRAM_SIGNALS = (
+    "HUP",
+    "INT",
+    "QUIT",
+    "ILL",
+    "TRAP",
+    "ABRT",
+    "EMT",
+    "FPE",
+    "KILL",
+    "BUS",
+    "SEGV",
+    "SYS",
+    "PIPE",
+    "ALRM",
+    "TERM",
+    "URG",
+    "STOP",
+    "TSTP",
+    "CONT",
+    "CHLD",
+    "TTIN",
+    "TTOU",
+    "IO",
+    "XCPU",
+    "XFSZ",
+    "VTALRM",
+    "PROF",
+    "WINCH",
+    "INFO",
+    "USR1",
+    "USR2",
+)
+
+"""
+    ProgramResult
+
+What an owned program left behind, as `fetch` on its [`Program`](@ref) and
+[`run_program`](@ref) return it. Exactly one of `exitcode` and `termsignal` is
+an integer: `exitcode` is the program's exit status, and `termsignal` is the
+number of the signal that ended it. The other is `nothing`. A program that tmux
+could not start reports the exit status of the failed start, which is `1` for
+an argv of two or more elements and the shell's `126` or `127` for one element.
+
+`output` is the text the pane still held when the program exited: its history
+and screen, with wrapped lines joined, invalid UTF-8 replaced and the blank
+rows below the last line removed. It is cut to a tail of at most `max_bytes`
+bytes, and `dropped_bytes` counts the bytes cut from its head. Lines that left
+the pane's `history-limit` are gone and are not counted. Before tmux 3.7, tmux
+closes the pane's terminal as soon as it has collected the exit, so a burst of
+output written just before the exit can lose its end.
+
+versionadded: 0.1.2
+"""
+struct ProgramResult
+    exitcode::Union{Nothing,Int}
+    termsignal::Union{Nothing,Int}
+    output::String
+    dropped_bytes::Int
+end
+
+"""
+    Program
+
+One program that [`start_program`](@ref) started in a pane of its own. `.pane`
+is that pane's `PaneRef` and `.server` is its endpoint, so the pane operations
+apply while the program runs: [`send_keys`](@ref) types into it and
+[`wait_for_text`](@ref) reads its screen.
+
+`wait` blocks until the program has exited, `fetch` returns its
+[`ProgramResult`](@ref), `kill` signals it and `close` removes the pane.
+The pane stays after the program exits so that its status and output can be
+read; only `close`, or [`with_program`](@ref) and [`run_program`](@ref) on the
+way out, removes it.
+
+versionadded: 0.1.2
+"""
+mutable struct Program
+    _server::Server
+    _pane::PaneRef
+    _lock::ReentrantLock
+    _closed::Bool
+end
+
+Base.getproperty(program::Program, name::Symbol) =
+    name === :server ? getfield(program, :_server) :
+    name === :pane ? getfield(program, :_pane) : getfield(program, name)
+Base.propertynames(::Program, private::Bool=false) =
+    private ? (:server, :pane, fieldnames(Program)...) : (:server, :pane)
+Base.isopen(program::Program) =
+    lock(() -> !getfield(program, :_closed), getfield(program, :_lock))
+Base.show(io::IO, program::Program) = print(
+    io,
+    "Program(pane=",
+    repr(string(program.pane.id)),
+    ", open=",
+    isopen(program),
+    ")",
+)
+
+_program_open(program::Program) =
+    isopen(program) || throw(ArgumentError("the program's pane is closed"))
+
+function _program_signal(text::AbstractString)
+    number = tryparse(Int, text)
+    number === nothing || return number > 0 ? number : nothing
+    name = uppercase(text)
+    startswith(name, "SIG") && (name = name[4:end])
+    findfirst(==(name), _PROGRAM_SIGNALS)
+end
+
+# `nothing` while the program runs, else `(exitcode, termsignal)`. A pane can
+# be dead a moment before tmux has collected the status (3.3a reports the
+# closed terminal first), and then neither field is set yet: that is not an
+# exit to report.
+function _program_status(
+    dead::AbstractString,
+    status::AbstractString,
+    signal::AbstractString,
+)
+    dead == "0" && return nothing
+    dead == "1" || throw(ArgumentError("unreadable pane state"))
+    if !isempty(signal)
+        number = _program_signal(signal)
+        number === nothing && throw(ArgumentError("unreadable signal"))
+        return (nothing, number)
+    end
+    isempty(status) && return nothing
+    code = tryparse(Int, status)
+    code === nothing && throw(ArgumentError("unreadable exit status"))
+    (code, nothing)
+end
+
+# Read one answer from `result`. Only the read's own marker line counts: the
+# fence in front of the command prints its own `unknown command:` line, and
+# pane output cannot forge a random marker.
+function _program_parse(result::CommandResult, marker::AbstractString, pane::PaneRef)
+    prefix = "unknown command: " * marker
+    fields = nothing
+    for line in _stderr_lines(result)
+        startswith(line, prefix) || continue
+        body = line[(ncodeunits(prefix)+1):end]
+        endswith(body, "|") || continue
+        parts = split(body[1:(end-1)], '-')
+        length(parts) == 7 && (fields = parts)
+    end
+    fields === nothing && throw(CommandError(result, "program"))
+    id, dead, status, signal, pane_pid, pid, started = fields
+    pid * ":" * started == pane.server.generation || throw(StaleReference(string(pane.id)))
+    # tmux expands the fields to nothing when the pane no longer exists.
+    id == string(pane.id) || throw(CommandError(result, "program"))
+    state = try
+        _program_status(dead, status, signal)
+    catch error
+        error isa ArgumentError || rethrow()
+        throw(CommandError(result, "program"))
+    end
+    (; status=state, pid=tryparse(Int, pane_pid), bytes=result.stdout)
+end
+
+# One tick: a hook-free marker, after a capture of the whole pane when the
+# caller wants the output that goes with the status.
+function _program_read(program::Program, context; capture::Bool=false)
+    pane = getfield(program, :_pane)
+    id = string(pane.id)
+    marker = _screen_marker()
+    args = String[]
+    capture && append!(args, ["capture-pane", "-p", "-J", "-S", "-", "-t", id, ";"])
+    append!(args, ["run-shell", "-C", "-t", id, marker * _PROGRAM_FIELDS])
+    result = try
+        _operation_command(context, args...; check=false)
+    catch error
+        # A read changes nothing, so a deadline that passes during one is the
+        # caller's whole deadline, not a command with uncertain effects.
+        error isa DeadlineExceeded || rethrow()
+        throw(DeadlineExceeded(context.budget, false, nothing))
+    end
+    _program_parse(result, marker, pane)
+end
+
+function _program_sleep(delay, cancel)
+    timer = Timer(delay)
+    key = nothing
+    try
+        key = cancel === nothing ? nothing : _register_cancel(() -> close(timer), cancel)
+        try
+            wait(timer)
+        catch error
+            error isa EOFError || rethrow()
+        end
+    finally
+        close(timer)
+        key === nothing || _unregister_cancel(cancel, key)
+    end
+    nothing
+end
+
+function _program_wait(program::Program, context, interval)
+    while true
+        read = _program_read(program, context)
+        read.status === nothing || return read
+        remaining = _snapshot_remaining(context.started, context.budget)
+        _program_sleep(min(interval, remaining), context.cancel)
+    end
+end
+
+function _program_output(bytes)
+    text = rstrip(decode_text(bytes; invalid=:replace), '\n')
+    isempty(text) ? "" : text * "\n"
+end
+
+function _program_fetch(program::Program, context, interval, limit)
+    while true
+        _program_wait(program, context, interval)
+        read = _program_read(program, context; capture=true)
+        # Running again: something respawned the pane between the two reads.
+        read.status === nothing && continue
+        text, dropped = _output_wait_tail(_program_output(read.bytes), limit)
+        return ProgramResult(read.status..., text, dropped)
+    end
+end
+
+_program_gone(result::CommandResult) =
+    _screen_gone(decode_text(result.stderr; invalid=:replace)) !== nothing
+
+"""
+    start_program(server, command; session=nothing, start_directory=nothing,
+                  environment=(), timeout=5.0, cancel=nothing, strict=false)
+
+Start the program `command` in a pane of its own and return its
+[`Program`](@ref). `command` is an argv vector that no shell reads: each
+element reaches the program as one argument, whatever spaces, `\$`, quotes or
+trailing semicolon it holds, and a single element names the executable alone.
+`start_directory` and `environment` apply to the program as they do in
+[`new_session`](@ref).
+
+With `session=nothing` the pane is the only pane of a new detached session.
+With a `SessionRef` it is the only pane of a new detached window in that
+session. Either way `close` on the program removes exactly that pane, and tmux
+removes the window and the session with it only when the pane was the last
+thing in them.
+
+Arguments are checked before tmux is asked for anything, so an invalid
+`command` or `environment` raises `ArgumentError` and creates no pane. When
+tmux refuses the start after the pane exists, the pane is removed and the
+failure is raised; a cleanup failure joins it in a `CompositeException`. A
+program that cannot be executed is not a refused start: it is a program that
+exited at once, and its [`ProgramResult`](@ref) says so.
+
+versionadded: 0.1.2
+"""
+function start_program(
+    server::Server,
+    command;
+    session::Union{Nothing,SessionRef}=nothing,
+    start_directory=nothing,
+    environment=(),
+    kwargs...,
+)
+    command isa AbstractVector{<:AbstractString} ||
+        throw(ArgumentError("command must be an argv vector"))
+    launch = _creation_args(command, nothing, start_directory, environment)
+    placeholder = _creation_args(_PROGRAM_PLACEHOLDER, nothing, nothing)
+    template = _format_template(["pid", "start_time", "socket_path", "pane_id"])
+    if session === nothing
+        context = _operation_context(server; kwargs...)
+        name = "libtmux-program-" * first(replace(string(uuid4()), "-" => ""), 16)
+        args = ["new-session", "-d", "-P", "-F", template, "-s", name]
+        expected = nothing
+    else
+        context = _target_context(server, session; kwargs...)
+        args = ["new-window", "-d", "-P", "-F", template, "-t", string(session.id) * ":"]
+        expected = session.server
+    end
+    created = _operation_command(context, args..., placeholder...)
+    pane = _creation_reference(PaneRef, created; expected)
+    program = Program(server, pane, ReentrantLock(), false)
+    id = string(pane.id)
+    try
+        # One command line: the pane is retained before the program can exit,
+        # and tmux draws no "Pane is dead" line into the program's output.
+        _operation_command(
+            context,
+            "set-option",
+            "-p",
+            "-t",
+            id,
+            "remain-on-exit",
+            "on",
+            ";",
+            "set-option",
+            "-p",
+            "-t",
+            id,
+            "remain-on-exit-format",
+            "",
+            ";",
+            "respawn-pane",
+            "-k",
+            "-t",
+            id,
+            launch...,
+        )
+    catch error
+        try
+            close(program)
+        catch cleanup
+            throw(CompositeException([error, cleanup]))
+        end
+        rethrow()
+    end
+    program
+end
+
+"""
+    wait(program::Program; timeout=5.0, interval=0.05, cancel=nothing)
+
+Block until `program` has exited, reading the pane's state every `interval`
+seconds, and return `nothing`. A program whose descendants keep the pane's
+terminal open has not exited for tmux until they close it.
+
+`timeout` is one deadline for the whole wait and raises `DeadlineExceeded`;
+`cancel` is a [`CancellationToken`](@ref). Neither ends the program: it keeps
+running, and a later `wait` or `fetch` can observe it. A pane that something
+else removed raises `CommandError`, and a pane from an earlier generation of
+the server raises `StaleReference`.
+"""
+function Base.wait(program::Program; timeout::Real=5.0, interval::Real=0.05, cancel=nothing)
+    delay, budget = _screen_interval(interval, timeout)
+    _program_open(program)
+    context = _operation_context(getfield(program, :_server); timeout=budget, cancel)
+    _program_wait(program, context, delay)
+    nothing
+end
+
+"""
+    fetch(program::Program; max_bytes=65536, timeout=5.0, interval=0.05,
+          cancel=nothing)
+
+Wait for `program` as `wait` does, then return its [`ProgramResult`](@ref): the
+exit status or signal, and the tail of at most `max_bytes` bytes of what the
+pane held. The status and the output come from
+one read. The pane stays, so `fetch` can be called again, with another
+`max_bytes` if needed, until the program is closed.
+
+versionadded: 0.1.2
+"""
+function Base.fetch(
+    program::Program;
+    max_bytes=65536,
+    timeout::Real=5.0,
+    interval::Real=0.05,
+    cancel=nothing,
+)
+    limit = _output_wait_byte_limit(max_bytes)
+    delay, budget = _screen_interval(interval, timeout)
+    _program_open(program)
+    context = _operation_context(getfield(program, :_server); timeout=budget, cancel)
+    _program_fetch(program, context, delay, limit)
+end
+
+"""
+    kill(program::Program, signum=Base.SIGTERM; timeout=5.0, cancel=nothing)
+
+Send the signal `signum` to `program` and return `nothing`. The call reads the
+pane's process id from tmux and signals that one process from this process, so
+the tmux server must share this process's host and process namespace. A program
+that has already exited is left alone. The call does not wait: use `wait` or
+`fetch` afterwards, which report the signal when it ended the program. A
+program that handles `signum` and keeps running is still running.
+
+versionadded: 0.1.2
+"""
+function Base.kill(
+    program::Program,
+    signum::Integer=Base.SIGTERM;
+    timeout::Real=5.0,
+    cancel=nothing,
+)
+    !(signum isa Bool) && 1 <= signum <= 64 ||
+        throw(ArgumentError("signal must be in 1:64"))
+    _program_open(program)
+    context = _operation_context(getfield(program, :_server); timeout, cancel)
+    read = _program_read(program, context)
+    read.status === nothing || return nothing
+    pid = read.pid
+    pid !== nothing && pid > 1 ||
+        throw(ArgumentError("tmux reported no process for the program's pane"))
+    code = ccall(:uv_kill, Cint, (Cint, Cint), pid, signum)
+    code == 0 || code == Base.UV_ESRCH || throw(SystemError("kill", -code))
+    nothing
+end
+
+"""
+    close(program::Program; timeout=5.0, cancel=nothing)
+
+Remove the program's pane and return `nothing`. tmux hangs up the pane's
+terminal, which ends a program that is still running unless it ignores the
+hangup; send `kill(program, Base.SIGKILL)` first to such a program. Nothing
+else is removed: the window and session go only when this pane was the last
+one in them. Closing twice is harmless, and so is closing after the pane or the
+server is already gone.
+"""
+function Base.close(program::Program; timeout::Real=5.0, cancel=nothing)
+    lock(getfield(program, :_lock)) do
+        getfield(program, :_closed) && return nothing
+        pane = getfield(program, :_pane)
+        result = try
+            context = _target_context(getfield(program, :_server), pane; timeout, cancel)
+            _operation_command(context, "kill-pane", "-t", string(pane.id); check=false)
+        catch error
+            # Another generation of the server never held this pane, and a
+            # server that is gone holds nothing.
+            error isa StaleReference ||
+                (error isa CommandError && _program_gone(error.result)) ||
+                rethrow()
+            nothing
+        end
+        result === nothing ||
+            (result.exitcode == 0 && result.termsignal == 0) ||
+            _program_gone(result) ||
+            throw(CommandError(result, "close"))
+        setfield!(program, :_closed, true)
+        nothing
+    end
+end
+
+"""
+    with_program(f, server, command; kwargs...)
+
+Start `command` as [`start_program`](@ref) does, call `f(program)` and return
+its value, removing the program's pane on the way out whether `f` returned or
+raised. When both `f` and the removal fail, a `CompositeException` holds both
+failures.
+
+versionadded: 0.1.2
+"""
+function with_program(f, server::Server, command; kwargs...)
+    program = start_program(server, command; kwargs...)
+    primary = nothing
+    try
+        f(program)
+    catch error
+        primary = error
+        rethrow()
+    finally
+        try
+            close(program)
+        catch cleanup
+            primary === nothing ? throw(cleanup) :
+            throw(CompositeException([primary, cleanup]))
+        end
+    end
+end
+
+"""
+    run_program(server, command; session=nothing, start_directory=nothing,
+                environment=(), max_bytes=65536, interval=0.05, timeout=5.0,
+                cancel=nothing)
+
+Run `command` to its end and return its [`ProgramResult`](@ref). The call
+starts the program as [`start_program`](@ref) does, waits for it to exit, reads
+its status and the tail of its output, and removes its pane.
+
+`timeout` is one deadline for the start, the wait and the read. When it
+passes, or `cancel` fires, the pane is removed, which hangs up the program, and
+`DeadlineExceeded` or `RequestCancelled` is raised. The removal has its own
+budget, so it still runs after the deadline.
+
+# Examples
+
+```julia
+using LibTmux
+
+with_server() do server
+    result = run_program(server, ["printf", "%s|", "a b", "x;"])
+    (result.exitcode, result.output)
+end
+```
+
+versionadded: 0.1.2
+"""
+function run_program(
+    server::Server,
+    command;
+    session::Union{Nothing,SessionRef}=nothing,
+    start_directory=nothing,
+    environment=(),
+    max_bytes=65536,
+    interval::Real=0.05,
+    timeout::Real=5.0,
+    cancel=nothing,
+)
+    limit = _output_wait_byte_limit(max_bytes)
+    delay, budget = _screen_interval(interval, timeout)
+    started = time_ns()
+    with_program(
+        server,
+        command;
+        session,
+        start_directory,
+        environment,
+        timeout=budget,
+        cancel,
+    ) do program
+        context = (; server, budget, started, cancel, checked=Ref{Any}(nothing))
+        _program_fetch(program, context, delay, limit)
+    end
+end

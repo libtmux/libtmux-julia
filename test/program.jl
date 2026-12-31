@@ -1,0 +1,225 @@
+isdefined(Main, :OwnedTmux) || include("support/owned_tmux.jl")
+
+using Test, LibTmux
+
+# An owned program is read from a pane that tmux retains, so every case here
+# runs on each supported release. A program is a system tool called directly,
+# or a Julia stand-in where no tool has the behaviour.
+
+# A server with one session of the caller's own, which no program call may
+# remove, and tmux's own view of the server to check against.
+function program_server(f)
+    OwnedTmux.with_tmux() do fixture
+        server = Server(socket_path=fixture.socket, tmux=fixture.tmux)
+        keep = new_session(server; name="keep", command=["/bin/cat"])
+        native(args...) = readlines(ignorestatus(OwnedTmux.tmuxcmd(fixture, args...)))
+        f(server, keep, native)
+    end
+end
+
+function program_failure(f)
+    try
+        f()
+    catch error
+        error
+    end
+end
+
+@testset "tmux's pane status is read on every platform" begin
+    status = LibTmux._program_status
+    @test status("0", "", "") === nothing
+    @test status("1", "7", "") == (7, nothing)
+    @test status("1", "0", "") == (0, nothing)
+    @test status("1", "", "15") == (nothing, 15)
+    # macOS and the BSDs report the signal by name.
+    @test status("1", "", "TERM") == (nothing, 15)
+    @test status("1", "", "kill") == (nothing, 9)
+    @test status("1", "", "SIGUSR1") == (nothing, 30)
+    # tmux 3.3a reports a dead pane before it has collected the status.
+    @test status("1", "", "") === nothing
+    @test_throws ArgumentError status("1", "", "NOSUCH")
+    @test_throws ArgumentError status("1", "seven", "")
+    @test_throws ArgumentError status("2", "", "")
+
+    pane = PaneRef(ServerIdentity(socket_path="/s", generation="10:20"), "%1")
+    answer(line) = CommandResult(
+        UInt8[],
+        Vector{UInt8}("unknown command: other|\nunknown command: " * line * "\n"),
+        1,
+        0,
+    )
+    parse_answer(line) = LibTmux._program_parse(answer(line), "M", pane)
+    # tmux 3.8 reports no process for a dead pane; earlier releases keep it.
+    @test parse_answer("M%1-1-7---10-20|").status == (7, nothing)
+    @test parse_answer("M%1-1--TERM-41-10-20|").status == (nothing, 15)
+    running = parse_answer("M%1-0---41-10-20|")
+    @test running.status === nothing && running.pid == 41
+    @test parse_answer("M%1-1---41-10-20|").status === nothing
+    @test_throws StaleReference parse_answer("M%1-1-7---10-21|")
+    # The pane is gone, a field is unreadable, or the answer is another read's.
+    @test_throws CommandError parse_answer("M------10-20|")
+    @test_throws CommandError parse_answer("M%1-1--NOSUCH--10-20|")
+    @test_throws CommandError parse_answer("N%1-1-7---10-20|")
+end
+
+@testset "owned programs" begin
+    program_server() do server, keep, native
+        panes_now() = native("list-panes", "-a", "-F", "#{pane_id}")
+        sessions_now() = native("list-sessions", "-F", "#{session_name}")
+        windows_kept() = native("list-windows", "-t", string(keep.id), "-F", "#{window_id}")
+        entry = panes_now()
+
+        @testset "an exit status and the output are reported" begin
+            child = Main.StandIns.julia_argv("println(\"ready\"); exit(7)")
+            result = run_program(server, child; timeout=60)
+            @test result.exitcode == 7 && result.termsignal === nothing
+            @test result.output == "ready\n" && result.dropped_bytes == 0
+        end
+
+        @testset "a signal that ends the program is reported" begin
+            with_program(server, ["sleep", "300"]) do program
+                @test program.pane isa PaneRef && program.server === server
+                @test isopen(program)
+                @test kill(program) === nothing
+                result = fetch(program; timeout=30)
+                @test result.termsignal == Base.SIGTERM && result.exitcode === nothing
+                # A program that has exited is left alone.
+                @test kill(program) === nothing
+            end
+            with_program(server, ["sleep", "300"]) do program
+                kill(program, Base.SIGKILL)
+                @test fetch(program; timeout=30).termsignal == Base.SIGKILL
+                @test_throws ArgumentError kill(program, 0)
+            end
+        end
+
+        @testset "a program that exits at once is still observed" begin
+            for _ = 1:5
+                @test run_program(server, ["true"]; timeout=30).exitcode == 0
+                @test run_program(server, ["false"]; timeout=30).exitcode == 1
+            end
+            # A program that tmux cannot execute has exited at once too.
+            absent = ["/nonexistent/libtmux-program", "argument"]
+            @test run_program(server, absent; timeout=30).exitcode == 1
+        end
+
+        @testset "each argument reaches the program unchanged" begin
+            arguments = ["a b", "\$HOME", "", "x;", "#{pane_id}", "'q' \"d\" \\;"]
+            result = run_program(server, ["printf", "[%s]\\n", arguments...]; timeout=30)
+            @test result.exitcode == 0
+            @test result.output == join("[" * argument * "]\n" for argument in arguments)
+
+            # One element names the executable alone. tmux hands one argument
+            # to a shell as a command line, which would split this path.
+            mktempdir(; prefix="ltj-program-") do directory
+                lone = Main.StandIns.install(
+                    joinpath(directory, "one \$HOME;"),
+                    "print(\"arguments:\", length(ARGS)); exit(3)",
+                )
+                result = run_program(server, [lone]; timeout=60)
+                @test result.exitcode == 3 && result.output == "arguments:0\n"
+
+                value = "a b; \$HOME"
+                result = run_program(
+                    server,
+                    ["printenv", "LIBTMUX_PROGRAM"];
+                    environment=["LIBTMUX_PROGRAM" => value],
+                    timeout=30,
+                )
+                @test result.exitcode == 0 && result.output == value * "\n"
+                result = run_program(server, ["pwd"]; start_directory=directory, timeout=30)
+                @test result.exitcode == 0
+                @test realpath(chomp(result.output)) == realpath(directory)
+            end
+        end
+
+        # The program stays after its output so that tmux has read all of it:
+        # before 3.7 tmux drops what the terminal still holds at the exit.
+        @testset "the output is a bounded tail" begin
+            mktempdir(; prefix="ltj-program-") do directory
+                file = joinpath(directory, "lines")
+                write(file, join(1:5000, "\n") * "\n")
+                follow = ["tail", "-n", "+1", "-f", file]
+                with_program(server, follow) do program
+                    wait_for_text(server, program.pane, "5000"; baseline=true, timeout=30)
+                    kill(program)
+                    whole = fetch(program; timeout=30)
+                    @test whole.termsignal == Base.SIGTERM && whole.dropped_bytes == 0
+                    @test endswith(whole.output, "4999\n5000\n")
+                    result = fetch(program; max_bytes=64, timeout=30)
+                    @test result.termsignal == Base.SIGTERM
+                    @test ncodeunits(result.output) == 64
+                    @test endswith(whole.output, result.output)
+                    @test result.dropped_bytes == ncodeunits(whole.output) - 64
+                end
+            end
+        end
+
+        @testset "a wait that times out leaves the program running" begin
+            with_program(server, ["sleep", "300"]) do program
+                failure = program_failure(() -> wait(program; timeout=0.3))
+                @test failure isa DeadlineExceeded && failure.timeout == 0.3
+                id = string(program.pane.id)
+                @test native("display-message", "-p", "-t", id, "#{pane_dead}") == ["0"]
+                kill(program)
+                @test wait(program; timeout=30) === nothing
+            end
+        end
+
+        @testset "cleanup removes the pane and nothing else" begin
+            @test panes_now() == entry && sessions_now() == ["keep"]
+            program = start_program(server, ["sleep", "300"])
+            @test string(program.pane.id) in panes_now()
+            @test length(sessions_now()) == 2
+            @test close(program) === nothing
+            @test panes_now() == entry && sessions_now() == ["keep"]
+            @test !isopen(program) && close(program) === nothing
+            @test_throws ArgumentError fetch(program)
+            @test_throws ArgumentError wait(program)
+            @test_throws ArgumentError kill(program)
+
+            # In a session of the caller's, only the program's window goes.
+            before = windows_kept()
+            with_program(server, ["sleep", "300"]; session=keep) do program
+                @test sessions_now() == ["keep"]
+                @test length(windows_kept()) == length(before) + 1
+            end
+            @test windows_kept() == before && panes_now() == entry
+
+            # A deadline that passes still removes the pane.
+            failure =
+                program_failure(() -> run_program(server, ["sleep", "300"]; timeout=0.5))
+            @test failure isa DeadlineExceeded && failure.timeout == 0.5
+            @test panes_now() == entry && sessions_now() == ["keep"]
+
+            # A failure in the block is the caller's, and the pane still goes.
+            failure = program_failure() do
+                with_program(_ -> error("block failed"), server, ["sleep", "300"])
+            end
+            @test failure isa ErrorException && failure.msg == "block failed"
+            @test panes_now() == entry && sessions_now() == ["keep"]
+        end
+
+        @testset "invalid arguments create no pane" begin
+            @test_throws ArgumentError start_program(server, String[])
+            @test_throws ArgumentError start_program(server, "true")
+            @test_throws ArgumentError start_program(server, ["-true", "x"])
+            @test_throws ArgumentError start_program(
+                server,
+                ["true"];
+                environment=["bad name" => "x"],
+            )
+            @test_throws ArgumentError run_program(server, ["true"]; max_bytes=0)
+            @test_throws ArgumentError run_program(server, ["true"]; interval=0)
+            @test panes_now() == entry && sessions_now() == ["keep"]
+        end
+
+        @testset "a pane that something else removed ends the wait" begin
+            program = start_program(server, ["sleep", "300"])
+            native("kill-pane", "-t", string(program.pane.id))
+            @test_throws CommandError wait(program; timeout=30)
+            @test close(program) === nothing && !isopen(program)
+            @test panes_now() == entry && sessions_now() == ["keep"]
+        end
+    end
+end

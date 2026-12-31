@@ -428,3 +428,42 @@ end
         end
     end
 end
+
+@testset "owned programs are refused below the floor before any pane exists" begin
+    mktempdir(; prefix="ltj-feat-") do directory
+        socket = joinpath(directory, "s")
+        session = SessionRef(ServerIdentity(socket_path=socket, generation="1:2"), "\$0")
+        for release in ("3.3", "3.2a", "next-" * MINIMUM_TMUX_VERSION)
+            script = release_client(directory, release; name="tmux-" * release)
+            server = Server(socket_path=socket, tmux=script)
+            attempts = (
+                () -> start_program(server, ["true"]),
+                () -> start_program(server, ["true"]; session),
+                () -> run_program(server, ["true"]),
+                () -> with_program(_ -> error("started"), server, ["true"]),
+            )
+            for attempt in attempts
+                failure = try
+                    attempt()
+                catch error
+                    error
+                end
+                @test failure isa UnsupportedTmuxVersion
+                failure isa UnsupportedTmuxVersion && @test failure.observed == release &&
+                      failure.minimum == MINIMUM_TMUX_VERSION
+            end
+            # The release probe was the only call: no pane was asked for.
+            @test isempty(dispatched(script))
+        end
+        # At the floor the same call goes on to ask tmux for the pane.
+        floor = release_client(directory, MINIMUM_TMUX_VERSION; name="tmux-floor")
+        server = Server(socket_path=socket, tmux=floor)
+        failure = try
+            start_program(server, ["true"])
+        catch error
+            error
+        end
+        @test failure isa CommandError
+        @test any(call -> contains(call, "new-session"), dispatched(floor))
+    end
+end
