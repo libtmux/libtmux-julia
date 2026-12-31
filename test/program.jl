@@ -377,10 +377,11 @@ end
             end
             @test windows_kept() == before && panes_now() == entry
 
-            # A deadline that passes still removes the pane.
+            # A deadline that passes still removes the pane. The error of a
+            # start that ran out of time holds what was left of the deadline.
             failure =
                 program_failure(() -> run_program(server, ["sleep", "300"]; timeout=0.5))
-            @test failure isa DeadlineExceeded && failure.timeout == 0.5
+            @test failure isa DeadlineExceeded && 0 < failure.timeout <= 0.5
             @test panes_now() == entry && sessions_now() == ["keep"]
 
             # A failure in the block is the caller's, and the pane still goes.
