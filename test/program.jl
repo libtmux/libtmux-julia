@@ -71,9 +71,25 @@ end
         windows_kept() = native("list-windows", "-t", string(keep.id), "-F", "#{window_id}")
         entry = panes_now()
 
+        # tmux 3.3a through 3.6b can drop the last output of a program that
+        # writes and exits at once. A program whose output is asserted here
+        # stays until `marker` is on its screen and exits when a key arrives.
+        function shown(command, marker)
+            with_program(server, command) do program
+                wait_for_text(server, program.pane, marker; baseline=true, timeout=60)
+                send_keys(server, program.pane, "Enter")
+                fetch(program; timeout=60)
+            end
+        end
+
         @testset "an exit status and the output are reported" begin
+            # The status of a program that exits at once is exact everywhere.
             child = Main.StandIns.julia_argv("println(\"ready\"); exit(7)")
             result = run_program(server, child; timeout=60)
+            @test result.exitcode == 7 && result.termsignal === nothing
+            @test result.dropped_bytes == 0
+            staying = Main.StandIns.julia_argv("println(\"ready\"); readline(); exit(7)")
+            result = shown(staying, "ready")
             @test result.exitcode == 7 && result.termsignal === nothing
             @test result.output == "ready\n" && result.dropped_bytes == 0
         end
@@ -107,31 +123,40 @@ end
 
         @testset "each argument reaches the program unchanged" begin
             arguments = ["a b", "\$HOME", "", "x;", "#{pane_id}", "'q' \"d\" \\;"]
-            result = run_program(server, ["printf", "[%s]\\n", arguments...]; timeout=30)
+            echo = Main.StandIns.julia_argv(
+                "foreach(a -> println('[', a, ']'), ARGS); println(\"shown\"); readline()",
+                arguments...,
+            )
+            result = shown(echo, "shown")
             @test result.exitcode == 0
-            @test result.output == join("[" * argument * "]\n" for argument in arguments)
+            @test result.output ==
+                  join("[" * argument * "]\n" for argument in arguments) * "shown\n"
 
             # One element names the executable alone. tmux hands one argument
-            # to a shell as a command line, which would split this path.
+            # to a shell as a command line, which would split this path. The
+            # status carries the answer, because these programs exit at once.
             mktempdir(; prefix="ltj-program-") do directory
                 lone = Main.StandIns.install(
                     joinpath(directory, "one \$HOME;"),
-                    "print(\"arguments:\", length(ARGS)); exit(3)",
+                    "exit(40 + length(ARGS))",
                 )
-                result = run_program(server, [lone]; timeout=60)
-                @test result.exitcode == 3 && result.output == "arguments:0\n"
+                @test run_program(server, [lone]; timeout=60).exitcode == 40
 
                 value = "a b; \$HOME"
+                inspect = Main.StandIns.julia_argv(
+                    "exit(get(ENV, \"LIBTMUX_PROGRAM\", \"\") == ARGS[1] && " *
+                    "realpath(pwd()) == ARGS[2] ? 41 : 42)",
+                    value,
+                    realpath(directory),
+                )
                 result = run_program(
                     server,
-                    ["printenv", "LIBTMUX_PROGRAM"];
+                    inspect;
                     environment=["LIBTMUX_PROGRAM" => value],
-                    timeout=30,
+                    start_directory=directory,
+                    timeout=60,
                 )
-                @test result.exitcode == 0 && result.output == value * "\n"
-                result = run_program(server, ["pwd"]; start_directory=directory, timeout=30)
-                @test result.exitcode == 0
-                @test realpath(chomp(result.output)) == realpath(directory)
+                @test result.exitcode == 41
             end
         end
 
