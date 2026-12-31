@@ -435,15 +435,21 @@ exec $(repr(server.tmux)) "\$@"
                 chmod(script, 0o700)
                 scripted = Server(socket_path=server.socket_path, tmux=script)
                 for session in (nothing, keep)
-                    # The creation reply cannot be read.
+                    # The creation reply cannot be read, or tmux made the pane
+                    # and reports the failure of a hook.
                     hook = session === nothing ? "after-new-session" : "after-new-window"
-                    native("set-hook", "-g", hook, "display-message -p noise")
-                    failure = program_failure() do
-                        start_program(server, ["true"]; session)
+                    for (action, expected) in (
+                        "display-message -p noise" => CreationResponseError,
+                        "kill-pane -t %9999" => CommandError,
+                    )
+                        native("set-hook", "-g", hook, action)
+                        failure = program_failure() do
+                            start_program(server, ["true"]; session)
+                        end
+                        native("set-hook", "-gu", hook)
+                        @test failure isa expected
+                        @test panes_left()
                     end
-                    native("set-hook", "-gu", hook)
-                    @test failure isa CreationResponseError
-                    @test panes_left()
 
                     # tmux refuses the program after the pane exists.
                     failure = program_failure() do

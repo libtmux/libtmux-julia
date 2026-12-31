@@ -476,9 +476,12 @@ end
             @test isempty(calls)
         end
         # At the registry release the same calls go on to ask tmux for the pane.
+        # This client fails the removal of a pane too, which joins the failure.
+        primary(failure) =
+            failure isa CompositeException ? first(failure.exceptions) : failure
         for release in (minimum, "3.7c", "3.8")
             failures, calls = attempted(release)
-            @test all(failure -> failure isa CommandError, failures)
+            @test all(failure -> primary(failure) isa CommandError, failures)
             @test any(call -> contains(call, "new-session"), calls)
         end
     end
