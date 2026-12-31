@@ -120,6 +120,35 @@ Base.show(io::IO, program::Program) = print(
 _program_open(program::Program) =
     isopen(program) || throw(ArgumentError("the program's pane is closed"))
 
+"""
+    ProgramLost
+
+Raised by `wait`, `fetch` and `kill` when the pane of a [`Program`](@ref) can
+no longer answer for the program. `pane` is the pane's ID and `reason` is what
+tmux reported:
+
+- `:pane_gone`: something else removed the pane.
+- `:server_gone`: no server answers at the endpoint.
+
+The call acted on nothing: it reports no status and signals no process.
+`close` on the program still returns normally.
+
+versionadded: 0.1.2
+"""
+struct ProgramLost <: LibTmuxError
+    pane::String
+    reason::Symbol
+end
+
+function Base.showerror(io::IO, e::ProgramLost)
+    print(io, "the program in pane ", repr(e.pane), " is lost: ")
+    if e.reason === :server_gone
+        print(io, "no server answers")
+    else
+        print(io, "the pane no longer exists")
+    end
+end
+
 function _program_signal(text::AbstractString)
     number = tryparse(Int, text)
     number === nothing || return number > 0 ? number : nothing
@@ -154,6 +183,7 @@ end
 # fence in front of the command prints its own `unknown command:` line, and
 # pane output cannot forge a random marker.
 function _program_parse(result::CommandResult, marker::AbstractString, pane::PaneRef)
+    target = string(pane.id)
     prefix = "unknown command: " * marker
     fields = nothing
     for line in _stderr_lines(result)
@@ -163,11 +193,18 @@ function _program_parse(result::CommandResult, marker::AbstractString, pane::Pan
         parts = split(body[1:(end-1)], '-')
         length(parts) == 7 && (fields = parts)
     end
-    fields === nothing && throw(CommandError(result, "program"))
+    if fields === nothing
+        # No answer: a capture of a pane that is gone stops the command line
+        # before the marker, and a server that is gone runs nothing.
+        gone = _screen_gone(decode_text(result.stderr; invalid=:replace))
+        gone === nothing && throw(CommandError(result, "program"))
+        throw(ProgramLost(target, gone === :server_exited ? :server_gone : :pane_gone))
+    end
     id, dead, status, signal, pane_pid, pid, started = fields
-    pid * ":" * started == pane.server.generation || throw(StaleReference(string(pane.id)))
-    # tmux expands the fields to nothing when the pane no longer exists.
-    id == string(pane.id) || throw(CommandError(result, "program"))
+    pid * ":" * started == pane.server.generation || throw(StaleReference(target))
+    # With the pane gone tmux answers for the pane of an attached client, or
+    # with empty fields when no client is attached.
+    id == target || throw(ProgramLost(target, :pane_gone))
     state = try
         _program_status(dead, status, signal)
     catch error
@@ -354,8 +391,8 @@ terminal open has not exited for tmux until they close it.
 `timeout` is one deadline for the whole wait and raises `DeadlineExceeded`;
 `cancel` is a [`CancellationToken`](@ref). Neither ends the program: it keeps
 running, and a later `wait` or `fetch` can observe it. A pane that something
-else removed raises `CommandError`, and a pane from an earlier generation of
-the server raises `StaleReference`.
+else removed, or a server that is gone, raises [`ProgramLost`](@ref), and a
+pane from an earlier generation of the server raises `StaleReference`.
 """
 function Base.wait(program::Program; timeout::Real=5.0, interval::Real=0.05, cancel=nothing)
     delay, budget = _screen_interval(interval, timeout)

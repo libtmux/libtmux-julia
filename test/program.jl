@@ -1,3 +1,7 @@
+isdefined(@__MODULE__, :AttachedClient) ||
+    include(joinpath(@__DIR__, "support", "attached_client.jl"))
+using .AttachedClient
+
 isdefined(Main, :OwnedTmux) || include("support/owned_tmux.jl")
 
 using Test, LibTmux
@@ -64,10 +68,14 @@ end
     @test running.status === nothing && running.pid == 41
     @test parse_answer("M%1-1---41-10-20|").status === nothing
     @test_throws StaleReference parse_answer("M%1-1-7---10-21|")
-    # The pane is gone, the answer names another pane, a field is unreadable,
-    # or the answer is another read's.
-    @test_throws CommandError parse_answer("M------10-20|")
-    @test_throws CommandError parse_answer("M%2-1-7---10-20|")
+    # The pane is gone: tmux answers with empty fields, or for another pane
+    # when a client is attached.
+    for line in ("M-----10-20|", "M%2-1-7---10-20|")
+        failure = program_failure(() -> parse_answer(line))
+        @test failure isa ProgramLost && failure.reason === :pane_gone
+        failure isa ProgramLost && @test failure.pane == "%1"
+    end
+    # A field is unreadable, or the answer is another read's.
     @test_throws CommandError parse_answer("M%1-1--NOSUCH--10-20|")
     @test_throws CommandError parse_answer("N%1-1-7---10-20|")
 end
@@ -282,12 +290,52 @@ end
             @test panes_now() == entry && sessions_now() == ["keep"]
         end
 
-        @testset "a pane that something else removed ends the wait" begin
-            program = start_program(server, ["sleep", "300"])
-            native("kill-pane", "-t", string(program.pane.id))
-            @test_throws CommandError wait(program; timeout=30)
-            @test close(program) === nothing && !isopen(program)
-            @test panes_now() == entry && sessions_now() == ["keep"]
+        @testset "a pane that something else removed is a named loss" begin
+            for attached in (false, true)
+                # With a client attached, tmux answers a read of a missing
+                # pane for that client's pane, which is the caller's here.
+                client = nothing
+                if attached
+                    client = attach_client(server.tmux, server.socket_path, "keep")
+                    deadline = time() + 10
+                    while isempty(native("list-clients")) && time() < deadline
+                        sleep(0.1)
+                    end
+                    @test !isempty(native("list-clients"))
+                end
+                try
+                    program = start_program(server, ["sleep", "300"])
+                    native("kill-pane", "-t", string(program.pane.id))
+                    calls = (
+                        () -> wait(program; timeout=30),
+                        () -> fetch(program; timeout=30),
+                        () -> kill(program),
+                    )
+                    for call in calls
+                        failure = program_failure(call)
+                        @test failure isa ProgramLost && failure.reason === :pane_gone
+                    end
+                    # Nothing was signalled in the program's place.
+                    @test native("list-panes", "-t", "keep", "-F", "#{pane_dead}") == ["0"]
+                    @test close(program) === nothing && !isopen(program)
+                    @test panes_now() == entry && sessions_now() == ["keep"]
+                finally
+                    client === nothing || close(client)
+                end
+            end
         end
+    end
+end
+
+@testset "a server that is gone is a named loss" begin
+    program_server() do server, keep, native
+        program_supported || return nothing
+        program = start_program(server, ["sleep", "300"])
+        native("kill-server")
+        for call in (() -> wait(program; timeout=30), () -> kill(program))
+            failure = program_failure(call)
+            @test failure isa ProgramLost && failure.reason === :server_gone
+        end
+        @test close(program) === nothing && !isopen(program)
     end
 end
