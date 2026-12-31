@@ -23,7 +23,7 @@ program_supported ||
 function program_server(f)
     OwnedTmux.with_tmux() do fixture
         server = Server(socket_path=fixture.socket, tmux=fixture.tmux)
-        keep = new_session(server; name="keep", command=["/bin/cat"])
+        keep = new_session(server; name="keep", command=["/bin/cat"], timeout=60)
         native(args...) = readlines(ignorestatus(OwnedTmux.tmuxcmd(fixture, args...)))
         f(server, keep, native)
     end
@@ -414,6 +414,15 @@ end
             @test run_program(server, blanks; max_bytes=0, timeout=60).output == ""
         end
 
+        @testset "the tail starts at a whole character" begin
+            accents = ["sh", "-c", "printf '\\303\\251\\303\\251\\303\\251\\n'; sleep 1"]
+            with_program(server, accents) do program
+                @test fetch(program; timeout=60).output == "ééé\n"
+                result = fetch(program; max_bytes=4, timeout=60)
+                @test result.output == "é\n" && result.dropped_bytes == 4
+            end
+        end
+
         @testset "a wait that times out leaves the program running" begin
             with_program(server, ["sleep", "300"]) do program
                 failure = program_failure(() -> wait(program; timeout=0.3))
@@ -488,12 +497,16 @@ end
 case "\$*" in
 *new-session* | *new-window*)
     $(repr(server.tmux)) "\$@"
+    code=\$?
     [ -e "\$0.stall" ] && exec sleep 60
-    exit
+    exit "\$code"
     ;;
 *respawn-pane*)
     echo refused >&2
     exit 1
+    ;;
+*kill-pane*)
+    [ -e "\$0.keep" ] && exit 1
     ;;
 esac
 exec $(repr(server.tmux)) "\$@"
@@ -522,7 +535,20 @@ exec $(repr(server.tmux)) "\$@"
                     failure = program_failure() do
                         start_program(scripted, ["true"]; session)
                     end
-                    @test failure isa CommandError
+                    @test failure isa CommandError && failure.command == "start_program"
+                    @test panes_left()
+
+                    # The removal of the pane fails as well.
+                    touch(script * ".keep")
+                    failure = program_failure() do
+                        start_program(scripted, ["true"]; session)
+                    end
+                    rm(script * ".keep")
+                    @test failure isa CompositeException
+                    causes = [cause.command for cause in failure.exceptions]
+                    @test causes == ["start_program", "close"]
+                    left = only(setdiff(panes_now(), entry))
+                    native("kill-pane", "-t", left)
                     @test panes_left()
 
                     # The caller cancels while the creation has not returned.
