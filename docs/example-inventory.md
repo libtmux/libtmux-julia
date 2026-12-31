@@ -46,7 +46,8 @@ and program links. It does not establish runtime correctness.
 | [packages/LibTmuxWorkspace/README.md](../packages/LibTmuxWorkspace/README.md) (9) | executable | snippet doctests | Configuration error code and document path |
 | [src/formats.jl](../src/formats.jl) (1) | executable | owned-context runner | Owned server and exact pane reference |
 | [src/operations.jl](../src/operations.jl) (1) | executable | owned-context runner | Borrowed endpoint ended on request, then the owner closes |
-| [src/program.jl](../src/program.jl) (1) | executable | owned-context runner | Owned server; a literal argv run to its exit status and output |
+| [src/program.jl](../src/program.jl) (1) | executable | owned-context runner | Owned server; a program that stays until its output is on the screen |
+| [src/program.jl](../src/program.jl) (2) | executable | owned-context runner | Owned server; a literal argv run to its exit status |
 | [src/screen_wait.jl](../src/screen_wait.jl) (1) | illustrative | exact snippet not executed | Screen wait after keys sent inside a watch block |
 
 ## Executable programs

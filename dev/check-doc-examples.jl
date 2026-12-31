@@ -359,9 +359,16 @@ const DOC_SNIPPETS = Dict(
     ("src/program.jl", 1) => (
         kind=:executable,
         gate=:context,
-        fingerprint="bb5d7d42fc82053771e86c4c49d85b834b11fb95986c78f243cac608444268dc",
+        fingerprint="87b3e645eac505f58242fd568195c3a8f052e8adc21112c14de7e3e9469f001c",
         source="",
-        note="Owned server; a literal argv run to its exit status and output",
+        note="Owned server; a program that stays until its output is on the screen",
+    ),
+    ("src/program.jl", 2) => (
+        kind=:executable,
+        gate=:context,
+        fingerprint="ecd55647d1c50905521c0a635e2de6680ea049d90bad023636d28657afc173ef",
+        source="",
+        note="Owned server; a literal argv run to its exit status",
     ),
 )
 
@@ -713,7 +720,7 @@ function run_contextual_snippets(entries)
         last(split(readchomp(`$tmux_executable -V`))),
         Base.invokelatest(getproperty, LibTmux, :CONTROL_MINIMUM_TMUX),
     )
-    # Owned programs have a release of their own; the fence that runs one is
+    # Owned programs have a release of their own; the fences that run one are
     # reported as skipped below it.
     program_minimum = Base.invokelatest(getproperty, LibTmux, :PROGRAM_MINIMUM_TMUX)
     programs = Base.invokelatest(
@@ -723,7 +730,7 @@ function run_contextual_snippets(entries)
     )
     skipped = Set{Tuple{String,Int}}()
     control || union!(skipped, [("README.md", 7), ("README.md", 11)])
-    programs || push!(skipped, ("src/program.jl", 1))
+    programs || union!(skipped, [("src/program.jl", 1), ("src/program.jl", 2)])
     # Only checked-in example source is executed; no caller data becomes code.
     Base.invokelatest() do
         mktempdir(; prefix="ltj-doc-readme-") do directory
@@ -764,15 +771,14 @@ function run_contextual_snippets(entries)
                 columns = Base.invokelatest(getproperty, workspace, :columns)
                 @assert columns.current_command == ["cat", "cat"]
                 @assert columns.id == [pane.id for pane in LibTmux.panes(captured)]
-                # The fence starts a server of its own, so it runs here, where
-                # the tmux under test is the one on PATH. The status alone: the
-                # pane can miss the end of the output of a program that exits
-                # right after writing.
+                # These fences start a server of their own, so they run here,
+                # where the tmux under test is the one on PATH.
                 if programs
-                    @assert first(execute(("src/program.jl", 1))) == 0
+                    @assert execute(("src/program.jl", 1)) == (3, "ready\n")
+                    @assert execute(("src/program.jl", 2)) == 7
                 else
                     println(
-                        "SKIPPED src/program.jl fence 1: owned programs need tmux ",
+                        "SKIPPED src/program.jl fences 1, 2: owned programs need tmux ",
                         program_minimum,
                     )
                 end
@@ -849,7 +855,7 @@ function run_contextual_snippets(entries)
         length(executed),
         " exact contextual fences and owned cleanup",
         control ? "" : " (control fences skipped)",
-        programs ? "" : " (program fence skipped)",
+        programs ? "" : " (program fences skipped)",
     )
 end
 

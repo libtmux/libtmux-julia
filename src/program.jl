@@ -78,7 +78,8 @@ The end of the output can be missing when the program exits right after
 writing, because tmux can close the pane's terminal before it has read all the
 program wrote. This was seen on tmux 3.7c and on 3.8.
 The exit status and the signal are exact. Output that must be complete belongs
-to a program that stays until the output is on its screen.
+to a program that stays until the output is on its screen, as the example of
+[`with_program`](@ref) does.
 
 versionadded: 0.1.2
 """
@@ -610,6 +611,24 @@ its value, removing the program's pane on the way out whether `f` returned or
 raised. When both `f` and the removal fail, a `CompositeException` holds both
 failures.
 
+# Examples
+
+The program stays until its output is on the screen, so no output is lost:
+
+```julia
+using LibTmux
+
+with_server() do server
+    question = ["sh", "-c", "echo ready; read -r answer; exit 3"]
+    with_program(server, question) do program
+        wait_for_text(server, program.pane, "ready"; baseline=true)
+        send_keys(server, program.pane, "Enter")
+        result = fetch(program)
+        (result.exitcode, result.output)
+    end
+end
+```
+
 versionadded: 0.1.2
 """
 function with_program(f, server::Server, command; kwargs...)
@@ -647,12 +666,13 @@ budget, so it still runs after the deadline.
 
 # Examples
 
+The exit status is exact, however fast the program exits:
+
 ```julia
 using LibTmux
 
 with_server() do server
-    result = run_program(server, ["printf", "%s|", "a b", "x;"])
-    (result.exitcode, result.output)
+    run_program(server, ["sh", "-c", "exit 7"]).exitcode
 end
 ```
 
