@@ -73,11 +73,16 @@ dispatch on every release, because 3.3a stops on an invalid one.
 Owned programs ([`run_program`](@ref), [`start_program`](@ref) and
 [`with_program`](@ref)) need no newer daemon: they read the exit status from
 the pane that `remain-on-exit` keeps, which every supported release reports.
-Before tmux 3.7 a burst of output written just before the exit can lose its
-end, because tmux closes the pane's terminal when it collects the exit without
-reading what the terminal still holds
-([3.6b `window.c`](https://github.com/tmux/tmux/blob/3.6b/window.c#L370-L384),
-[3.7 `window.c`](https://github.com/tmux/tmux/blob/3.7/window.c#L372-L384)).
+On tmux 3.3a through 3.6b the last output of a program that writes and exits
+at once can be missing from [`ProgramResult`](@ref), while its exit status and
+signal are exact. tmux closes the pane's terminal when it collects the program
+([3.3a `server-fn.c`](https://github.com/tmux/tmux/blob/3.3a/server-fn.c#L319-L327))
+and, through 3.6b, waits for bytes still pending in that terminal only when the
+pane has a pipe open
+([3.6b `window.c`](https://github.com/tmux/tmux/blob/3.6b/window.c#L370-L384)).
+tmux 3.7 waits for every pane
+([3.7 `window.c`](https://github.com/tmux/tmux/blob/3.7/window.c#L372-L384),
+[3.7 `CHANGES`](https://github.com/tmux/tmux/blob/3.7/CHANGES?plain=1#L50)).
 
 The raw command paths meet the same requirements as the typed operations: a
 command line given to `run_command`, `run_batch` or `run_group` is resolved the

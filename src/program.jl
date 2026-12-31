@@ -61,9 +61,12 @@ an argv of two or more elements and the shell's `126` or `127` for one element.
 and screen, with wrapped lines joined, invalid UTF-8 replaced and the blank
 rows below the last line removed. It is cut to a tail of at most `max_bytes`
 bytes, and `dropped_bytes` counts the bytes cut from its head. Lines that left
-the pane's `history-limit` are gone and are not counted. Before tmux 3.7, tmux
-closes the pane's terminal as soon as it has collected the exit, so a burst of
-output written just before the exit can lose its end.
+the pane's `history-limit` are gone and are not counted.
+
+On tmux 3.3a through 3.6b the last output of a program that writes and exits
+at once can be missing: tmux closes the pane's terminal when it collects the
+exit, without reading what the terminal still holds. The exit status and the
+signal are exact on every release.
 
 versionadded: 0.1.2
 """
