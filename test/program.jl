@@ -392,6 +392,89 @@ end
             @test panes_now() == entry && sessions_now() == ["keep"]
         end
 
+        @testset "a start that fails leaves no pane behind" begin
+            panes_left() = panes_now() == entry && sessions_now() == ["keep"]
+            mktempdir(; prefix="ltj-program-") do directory
+                # A client that forwards to tmux, except that one that creates
+                # a pane does not return, and one that respawns one is refused.
+                script = joinpath(directory, "tmux")
+                write(
+                    script,
+                    """#!/bin/sh
+case "\$*" in
+*new-session* | *new-window*)
+    $(repr(server.tmux)) "\$@"
+    [ -e "\$0.stall" ] && exec sleep 60
+    exit
+    ;;
+*respawn-pane*)
+    echo refused >&2
+    exit 1
+    ;;
+esac
+exec $(repr(server.tmux)) "\$@"
+""",
+                )
+                chmod(script, 0o700)
+                scripted = Server(socket_path=server.socket_path, tmux=script)
+                for session in (nothing, keep)
+                    # The creation reply cannot be read.
+                    hook = session === nothing ? "after-new-session" : "after-new-window"
+                    native("set-hook", "-g", hook, "display-message -p noise")
+                    failure = program_failure() do
+                        start_program(server, ["true"]; session)
+                    end
+                    native("set-hook", "-gu", hook)
+                    @test failure isa CreationResponseError
+                    @test panes_left()
+
+                    # tmux refuses the program after the pane exists.
+                    failure = program_failure() do
+                        start_program(scripted, ["true"]; session)
+                    end
+                    @test failure isa CommandError
+                    @test panes_left()
+
+                    # The caller cancels while the creation has not returned.
+                    touch(script * ".stall")
+                    token = CancellationToken()
+                    start = @async program_failure() do
+                        start_program(scripted, ["true"]; session, timeout=60, cancel=token)
+                    end
+                    @test timedwait(() -> length(panes_now()) == 2, 30) === :ok
+                    cancel!(token)
+                    @test fetch(start) isa RequestCancelled
+                    @test panes_left()
+                    rm(script * ".stall")
+                end
+            end
+        end
+
+        @testset "a cancelled run removes its program, a cancelled wait keeps it" begin
+            token = CancellationToken()
+            run = @async program_failure() do
+                run_program(server, ["sleep", "300"]; timeout=60, cancel=token)
+            end
+            commands() = native("list-panes", "-a", "-F", "#{pane_current_command}")
+            @test timedwait(() -> "sleep" in commands(), 30) === :ok
+            cancel!(token)
+            @test fetch(run) isa RequestCancelled
+            @test panes_now() == entry && sessions_now() == ["keep"]
+            with_program(server, ["sleep", "300"]) do program
+                for call in (wait, fetch)
+                    token = CancellationToken()
+                    waiting = @async program_failure() do
+                        call(program; timeout=60, cancel=token)
+                    end
+                    sleep(0.2)
+                    cancel!(token)
+                    @test fetch(waiting) isa RequestCancelled
+                end
+                kill(program)
+                @test fetch(program; timeout=30).termsignal == Base.SIGTERM
+            end
+        end
+
         @testset "a pane that something else respawned is not the program" begin
             # A program that exits is itself on every release: tmux 3.8
             # names no process for its dead pane, and that is not a loss.

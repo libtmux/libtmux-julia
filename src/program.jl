@@ -4,8 +4,9 @@
 # replaces the placeholder with the program.
 
 # The placeholder needs only the shell the package already relies on. It waits
-# on the pane's terminal and prints nothing.
-const _PROGRAM_PLACEHOLDER = ["/bin/sh", "-c", "read -r hold"]
+# on the pane's terminal and prints nothing. `name` is an argument it ignores,
+# by which a start that never learned the pane's ID finds the pane again.
+_program_placeholder(name) = ["/bin/sh", "-c", "read -r hold", name]
 const _PROGRAM_FIELDS =
     "#{q:pane_id}-#{q:pane_dead}-#{q:pane_dead_status}-#{q:pane_dead_signal}-" *
     "#{q:pane_pid}-#{q:pid}-#{q:start_time}-#{q:history_size}|"
@@ -376,6 +377,32 @@ function _program_launch(context, pane::PaneRef, launch)
     pid
 end
 
+# Remove the pane whose placeholder is called `name`, if tmux made one. The
+# caller has no ID for it: the creation was cut short, or its reply could not be
+# read. tmux checks the name again in the command that removes the pane.
+function _program_abandon(server::Server, name)
+    context = _operation_context(server)
+    named = "#{m:*" * name * "*,#{pane_start_command}}"
+    listed = _operation_command(
+        context,
+        "list-panes",
+        "-a",
+        "-f",
+        named,
+        "-F",
+        "#{pane_id}";
+        check=false,
+    )
+    listed.exitcode == 0 ||
+        _program_gone(listed) ||
+        throw(CommandError(listed, "start_program"))
+    for id in unique(split(decode_text(listed.stdout; invalid=:replace), '\n'))
+        occursin(r"^%[0-9]+$", id) || continue
+        _operation_command(context, "if-shell", "-F", "-t", id, named, "kill-pane -t " * id)
+    end
+    nothing
+end
+
 """
     start_program(server, command; session=nothing, start_directory=nothing,
                   environment=(), timeout=5.0, cancel=nothing, strict=false)
@@ -398,10 +425,12 @@ The daemon must be tmux 3.7 or later. An older one raises
 
 Arguments are checked before tmux is asked for anything, so an invalid
 `command` or `environment` raises `ArgumentError` and creates no pane. When
-tmux refuses the start after the pane exists, the pane is removed and the
-failure is raised; a cleanup failure joins it in a `CompositeException`. A
-program that cannot be executed is not a refused start: it is a program that
-exited at once, and its [`ProgramResult`](@ref) says so.
+the start fails, is cancelled or passes its deadline after the pane exists, the
+pane is removed and the failure is raised; a cleanup failure joins it in a
+`CompositeException`. The removal has a budget of its own.
+
+A program that cannot be executed counts as a program that exited at once, and
+its [`ProgramResult`](@ref) says so.
 
 versionadded: 0.1.2
 """
@@ -416,12 +445,12 @@ function start_program(
     command isa AbstractVector{<:AbstractString} ||
         throw(ArgumentError("command must be an argv vector"))
     launch = _creation_args(command, nothing, start_directory, environment)
-    placeholder = _creation_args(_PROGRAM_PLACEHOLDER, nothing, nothing)
+    name = "libtmux-program-" * first(replace(string(uuid4()), "-" => ""), 16)
+    placeholder = _creation_args(_program_placeholder(name), nothing, nothing)
     template = _format_template(["pid", "start_time", "socket_path", "pane_id"])
     context = _operation_context(server; kwargs...)
     _require_program_release(context)
     if session === nothing
-        name = "libtmux-program-" * first(replace(string(uuid4()), "-" => ""), 16)
         args = ["new-session", "-d", "-P", "-F", template, "-s", name]
         expected = nothing
     else
@@ -429,20 +458,21 @@ function start_program(
         args = ["new-window", "-d", "-P", "-F", template, "-t", string(session.id) * ":"]
         expected = session.server
     end
-    created = _operation_command(context, args..., placeholder...)
-    pane = _creation_reference(PaneRef, created; expected)
-    program = Program(server, pane, 0, ReentrantLock(), false)
+    program = nothing
     try
+        created = _operation_command(context, args..., placeholder...)
+        pane = _creation_reference(PaneRef, created; expected)
+        program = Program(server, pane, 0, ReentrantLock(), false)
         setfield!(program, :_pid, _program_launch(context, pane, launch))
+        return program
     catch error
         try
-            close(program)
+            program === nothing ? _program_abandon(server, name) : close(program)
         catch cleanup
             throw(CompositeException([error, cleanup]))
         end
         rethrow()
     end
-    program
 end
 
 """
