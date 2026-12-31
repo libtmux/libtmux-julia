@@ -2,6 +2,83 @@
   "capabilities": [
     {
       "apis": [
+        "LibTmux.new_session",
+        "LibTmux.new_window",
+        "LibTmux.split_window",
+        "LibTmux.respawn_pane",
+        "LibTmux.respawn_window",
+        "LibTmux.start_program",
+        "LibTmux.run_program",
+        "LibTmux.with_program"
+      ],
+      "commands": [
+        {
+          "command": "new-session"
+        },
+        {
+          "command": "new-window"
+        },
+        {
+          "command": "split-window"
+        },
+        {
+          "command": "respawn-pane"
+        },
+        {
+          "command": "respawn-window"
+        }
+      ],
+      "error": "LibTmux.UnsupportedTmuxVersion",
+      "handling": "refuse",
+      "id": "program-argv",
+      "name": "Literal program arguments",
+      "since": "3.3a",
+      "summary": "Start a program from an argument vector that no shell reads. Each argument reaches the program unchanged, a trailing semicolon included, and a single-element vector names the executable alone."
+    },
+    {
+      "apis": [
+        "LibTmux.start_program",
+        "LibTmux.run_program",
+        "LibTmux.with_program"
+      ],
+      "commands": [
+        {
+          "command": "new-session"
+        },
+        {
+          "command": "new-window"
+        },
+        {
+          "command": "set-option",
+          "flags": [
+            "-p"
+          ]
+        },
+        {
+          "command": "respawn-pane",
+          "flags": [
+            "-k"
+          ]
+        },
+        {
+          "command": "capture-pane",
+          "flags": [
+            "-S"
+          ]
+        },
+        {
+          "command": "kill-pane"
+        }
+      ],
+      "error": "LibTmux.UnsupportedTmuxVersion",
+      "handling": "refuse",
+      "id": "program-owned",
+      "name": "Owned programs",
+      "since": "3.3a",
+      "summary": "Run a program in a pane the call creates, wait for it to exit, read its exit status or signal and a bounded tail of its output, signal it on request and remove the pane afterwards. The status is read from the pane that remain-on-exit keeps."
+    },
+    {
+      "apis": [
         "LibTmux.open_control",
         "LibTmux.observe_output",
         "LibTmux.subscribe_format",

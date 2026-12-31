@@ -37,6 +37,52 @@ struct _Workaround
 end
 
 const _CAPABILITIES = _Capability[
+    # The two program entries work from the floor on, so the floor check is
+    # their refusal and the floor constant is their release.
+    _Capability(
+        "program-argv",
+        "Literal program arguments",
+        "Start a program from an argument vector that no shell reads. Each argument reaches the program unchanged, a trailing semicolon included, and a single-element vector names the executable alone.",
+        MINIMUM_TMUX_VERSION,
+        String[],
+        :refuse,
+        "LibTmux.UnsupportedTmuxVersion",
+        [
+            "LibTmux.new_session",
+            "LibTmux.new_window",
+            "LibTmux.split_window",
+            "LibTmux.respawn_pane",
+            "LibTmux.respawn_window",
+            "LibTmux.start_program",
+            "LibTmux.run_program",
+            "LibTmux.with_program",
+        ],
+        [
+            _CapabilityCommand("new-session"),
+            _CapabilityCommand("new-window"),
+            _CapabilityCommand("split-window"),
+            _CapabilityCommand("respawn-pane"),
+            _CapabilityCommand("respawn-window"),
+        ],
+    ),
+    _Capability(
+        "program-owned",
+        "Owned programs",
+        "Run a program in a pane the call creates, wait for it to exit, read its exit status or signal and a bounded tail of its output, signal it on request and remove the pane afterwards. The status is read from the pane that remain-on-exit keeps.",
+        MINIMUM_TMUX_VERSION,
+        String[],
+        :refuse,
+        "LibTmux.UnsupportedTmuxVersion",
+        ["LibTmux.start_program", "LibTmux.run_program", "LibTmux.with_program"],
+        [
+            _CapabilityCommand("new-session"),
+            _CapabilityCommand("new-window"),
+            _CapabilityCommand("set-option", "-p"),
+            _CapabilityCommand("respawn-pane", "-k"),
+            _CapabilityCommand("capture-pane", "-S"),
+            _CapabilityCommand("kill-pane"),
+        ],
+    ),
     _Capability(
         "control-mode",
         "Control mode",
