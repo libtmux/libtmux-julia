@@ -479,8 +479,9 @@ end
     wait(program::Program; timeout=5.0, interval=0.05, cancel=nothing)
 
 Block until `program` has exited, reading the pane's state every `interval`
-seconds, and return `nothing`. A program whose descendants keep the pane's
-terminal open has not exited for tmux until they close it.
+seconds, and return `nothing`. The exit of `program` itself counts:
+descendants that outlive it, and still hold the pane's terminal, do not delay
+the call.
 
 `timeout` is one deadline for the whole wait and raises `DeadlineExceeded`;
 `cancel` is a [`CancellationToken`](@ref). Neither ends the program: it keeps

@@ -200,6 +200,21 @@ end
             end
         end
 
+        @testset "a descendant that holds the terminal does not delay the exit" begin
+            mktempdir(; prefix="ltj-program-") do directory
+                hold, ended = joinpath(directory, "hold"), joinpath(directory, "ended")
+                touch(hold)
+                script =
+                    "trap '' HUP; (while [ -e \"\$1\" ]; do sleep 0.1; done; " *
+                    ": > \"\$2\") & exit 3"
+                command = ["sh", "-c", script, "sh", hold, ended]
+                result = run_program(server, command; timeout=30)
+                @test result.exitcode == 3 && !ispath(ended)
+                rm(hold)
+                @test timedwait(() -> ispath(ended), 30) === :ok
+            end
+        end
+
         @testset "a program that exits at once is still observed" begin
             for _ = 1:5
                 @test run_program(server, ["true"]; timeout=30).exitcode == 0
