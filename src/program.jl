@@ -24,7 +24,7 @@ const _PROGRAM_RECORD = "#{pane_pid} #{pane_start_command}"
 const _PROGRAM_FIELDS =
     "#{q:pane_id}/#{q:pane_dead}/#{q:pane_dead_status}/#{q:pane_dead_signal}/" *
     "#{q:pane_pid}/#{?pane_tty,1,0}/#{q:pid}/#{q:start_time}/#{q:history_size}/" *
-    "#{s/ .*//:$_PROGRAM_OPTION}/"
+    "#{q:pane_pipe}/#{s/ .*//:$_PROGRAM_OPTION}/"
 # The last field: 1 when the record names the command that the pane has now.
 const _PROGRAM_SAME = "#{==:#{$_PROGRAM_OPTION},#{s/ .*//:$_PROGRAM_OPTION} #{pane_start_command}}"
 
@@ -302,7 +302,7 @@ function _program_fields(result::CommandResult, marker::AbstractString)
     for line in _stderr_lines(result)
         startswith(line, prefix) || continue
         parts = split(line[(ncodeunits(prefix)+1):end], '/')
-        fields = length(parts) == 11 && endswith(last(parts), "|") ? parts : :cut
+        fields = length(parts) == 12 && endswith(last(parts), "|") ? parts : :cut
     end
     fields
 end
@@ -345,7 +345,7 @@ function _program_parse(
         throw(ProgramLost(target, gone === :server_exited ? :server_gone : :pane_gone))
     end
     id, dead, status, signal, pane_pid, tty, pid, start_time = fields[1:8]
-    history, recorded, same = fields[9:11]
+    history, pipe, recorded, same = fields[9:12]
     pid * ":" * start_time == pane.server.generation || throw(StaleReference(target))
     # With the pane gone tmux answers for the pane of an attached client, or
     # with empty fields when no client is attached.
@@ -370,7 +370,7 @@ function _program_parse(
     rows = tryparse(Int, history)
     rows === nothing && throw(CommandError(result, command))
     named, closed = !isempty(pane_pid), dead == "1"
-    (; status=state, closed, named, history=rows, bytes=result.stdout)
+    (; status=state, closed, named, piped=pipe == "1", history=rows, bytes=result.stdout)
 end
 
 # A read changes nothing, so a deadline that passes during one is the caller's
@@ -448,21 +448,27 @@ end
 # tmux has closed its terminal, which it does after it has read the last output.
 # A descendant that holds the terminal can keep tmux from closing it for good when
 # bytes are left at the exit, so the status counts without that after a second, or
-# after half of the time that is left when that is less.
+# after half of the time that is left when that is less. tmux also keeps it open
+# until the command of a user's pipe has read everything, and a pane that is
+# removed before that loses the rest. So a pipe gets all the time but a part for
+# the read of the output.
 #
 # From 3.8 tmux shows the same for a program that closed its terminal and for a
 # pane that lost its process and its status to a failed respawn, or on 3.8 itself
 # to an emptied pane. There the server's host is asked, at most once a second,
 # whether the program is still there.
 function _program_wait(program::Program, context, interval)
-    asked, closing = UInt64(0), nothing
+    asked, closing, draining = UInt64(0), nothing, nothing
     while true
         read = _program_read(program, context)
         read.closed && return nothing
         remaining = _snapshot_remaining(context.started, context.budget)
         if read.status !== nothing
-            closing === nothing && (closing = time() + min(1, remaining / 2))
-            time() < closing || return nothing
+            if closing === nothing
+                closing = time() + min(1, remaining / 2)
+                draining = time() + remaining - min(5, remaining / 4)
+            end
+            time() < (read.piped ? draining : closing) || return nothing
         elseif !read.named && time_ns() - asked > 1_000_000_000
             _program_reading(() -> _program_signal(program, context, 0), context)
             asked = time_ns()
@@ -566,7 +572,7 @@ end
 # The process the pane was recorded with, if the record still describes it.
 function _program_recorded(fields)
     fields isa AbstractVector && last(fields) == "1|" || return nothing
-    pid = tryparse(Int, fields[10])
+    pid = tryparse(Int, fields[11])
     pid === nothing || pid <= 1 ? nothing : pid
 end
 
@@ -731,7 +737,8 @@ end
 Block until `program` has exited, reading the pane's state every `interval`
 seconds, and return `nothing`. The exit of `program` itself counts. Descendants
 that outlive it and still hold the pane's terminal delay the call by about a
-second at most.
+second at most. A pipe on the pane, as [`pipe_pane`](@ref) opens, delays it until
+its command has read all output, or until shortly before the deadline.
 
 `timeout` is one deadline for the whole wait and raises `DeadlineExceeded`;
 `cancel` is a [`CancellationToken`](@ref). Neither ends the program: it keeps
@@ -863,7 +870,8 @@ terminal, which ends a program that is still running unless it ignores the
 hangup; send `kill(program, Base.SIGKILL)` first to such a program. Nothing
 else is removed: the window and session go only when this pane was the last
 one in them. A pane that no longer holds the program stays, with what something
-else started in it; [`ProgramLost`](@ref) says how that is told. Closing twice is
+else started in it; [`ProgramLost`](@ref) says how that is told. Output that the
+command of a pipe on the pane has not read by then is lost. Closing twice is
 harmless, and so is closing after the pane or the server is already gone. The
 call returns once the pane is gone, also when a user's `after-kill-pane` hook
 fails.

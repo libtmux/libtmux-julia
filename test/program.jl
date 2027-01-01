@@ -94,51 +94,52 @@ end
         LibTmux._program_parse(result, fields, pane, 41)
     end
     # tmux 3.8 reports no process for a dead pane; earlier releases keep it.
-    @test parse_answer("M%1/1/7///1/10/20/0/41/1|").status == (7, nothing)
-    @test parse_answer("M%1/1//TERM/41/1/10/20/0/41/1|").status == (nothing, 15)
-    running = parse_answer("M%1/0///41/1/10/20/0/41/1|")
+    @test parse_answer("M%1/1/7///1/10/20/0/0/41/1|").status == (7, nothing)
+    @test parse_answer("M%1/1//TERM/41/1/10/20/0/0/41/1|").status == (nothing, 15)
+    running = parse_answer("M%1/0///41/1/10/20/0/0/41/1|")
     @test running.status === nothing && running.named && !running.closed
+    @test !running.piped && parse_answer("M%1/0///41/1/10/20/0/1/41/1|").piped
     # tmux 3.8 names no process once the terminal is closed, and the program
     # can still run.
-    unnamed = parse_answer("M%1/0////1/10/20/0/41/1|")
+    unnamed = parse_answer("M%1/0////1/10/20/0/0/41/1|")
     @test unnamed.status === nothing && !unnamed.named && !unnamed.closed
     # The status is collected and the terminal is still open.
-    collected = parse_answer("M%1/0/7//41/1/10/20/0/41/1|")
+    collected = parse_answer("M%1/0/7//41/1/10/20/0/0/41/1|")
     @test collected.status == (7, nothing) && !collected.closed
     # Another process in the pane, running or exited, is not the program.
     # Without a named process the command still tells it apart, and a respawn
     # that failed has the process ID -1 on tmux 3.7. From 3.8a an emptied pane
     # has no terminal name.
     for line in (
-        "M%1/0///42/1/10/20/0/41/1|",
-        "M%1/1/7//42/1/10/20/0/41/1|",
-        "M%1/1/7///1/10/20/0/41/0|",
-        "M%1/1/7///1/10/20/0/42/1|",
-        "M%1/0///-1/1/10/20/0/41/1|",
-        "M%1/0////0/10/20/0/41/1|",
+        "M%1/0///42/1/10/20/0/0/41/1|",
+        "M%1/1/7//42/1/10/20/0/0/41/1|",
+        "M%1/1/7///1/10/20/0/0/41/0|",
+        "M%1/1/7///1/10/20/0/0/42/1|",
+        "M%1/0///-1/1/10/20/0/0/41/1|",
+        "M%1/0////0/10/20/0/0/41/1|",
     )
         failure = program_failure(() -> parse_answer(line))
         @test failure isa ProgramLost && failure.reason === :replaced
     end
-    @test_throws StaleReference parse_answer("M%1/1/7///1/10/21/0/41/1|")
+    @test_throws StaleReference parse_answer("M%1/1/7///1/10/21/0/0/41/1|")
     # The pane is gone: tmux answers with empty fields, or for another pane
     # when a client is attached.
-    for line in ("M/////0/10/20///0|", "M%2/1/7///1/10/20/0/41/1|")
+    for line in ("M/////0/10/20////0|", "M%2/1/7///1/10/20/0/0/41/1|")
         failure = program_failure(() -> parse_answer(line))
         @test failure isa ProgramLost && failure.reason === :pane_gone
         failure isa ProgramLost && @test failure.pane == "%1"
     end
     # tmux stopped writing the line: no answer, wherever it stopped.
-    whole = "M%1/1/7///1/10/20/0/41/1|"
+    whole = "M%1/1/7///1/10/20/0/0/41/1|"
     for length = 1:(ncodeunits(whole)-1)
         @test parse_answer(whole[1:length]) === nothing
     end
-    @test parse_answer("M%1/1/7///1/10/20/0/41/0") === nothing
+    @test parse_answer("M%1/1/7///1/10/20/0/0/41/0") === nothing
     # A field is unreadable, or the answer is another command's.
-    @test_throws CommandError parse_answer("M%1/1//NOSUCH//1/10/20/0/41/1|")
-    @test_throws CommandError parse_answer("M%1/1/7///1/10/20//41/1|")
-    @test_throws CommandError parse_answer("M%1/1///41/1/10/20/0/41/1|")
-    @test_throws CommandError parse_answer("N%1/1/7///1/10/20/0/41/1|")
+    @test_throws CommandError parse_answer("M%1/1//NOSUCH//1/10/20/0/0/41/1|")
+    @test_throws CommandError parse_answer("M%1/1/7///1/10/20//0/41/1|")
+    @test_throws CommandError parse_answer("M%1/1///41/1/10/20/0/0/41/1|")
+    @test_throws CommandError parse_answer("N%1/1/7///1/10/20/0/0/41/1|")
 end
 
 if !program_supported
@@ -568,6 +569,29 @@ echo >> $asked.done
                 # The process has been collected, so there is nothing to signal.
                 @test kill(program) === nothing
             end
+        end
+
+        @testset "the log of a user's pipe is complete" begin
+            mktempdir(; prefix="ltj-program-") do directory
+                log, gate = joinpath(directory, "log"), joinpath(directory, "gate")
+                piped(reader, arguments; timeout) =
+                    with_program(server, ["sh", "-c", arguments, "sh", gate]) do program
+                        native("pipe-pane", "-t", string(program.pane.id), reader)
+                        touch(gate)
+                        @elapsed(result = fetch(program; timeout)), result
+                    end
+                rows = "until [ -e \"\$1\" ]; do sleep 0.1; done; seq 1 200000; exit 7"
+                # This command starts to read long after the program has exited.
+                _, result = piped("sleep 6; cat > $log", rows; timeout=90)
+                @test result.exitcode == 7
+                whole() = isfile(log) && endswith(read(log, String), "\n200000\r\n")
+                @test timedwait(whole, 30) === :ok && countlines(log) == 200000
+                # One that reads nothing does not turn the exit into a timeout.
+                rm(gate)
+                elapsed, result = piped("sleep 30", rows; timeout=12)
+                @test result.exitcode == 7 && elapsed > 4
+            end
+            @test panes_now() == entry && sessions_now() == ["keep"]
         end
 
         @testset "a program that exits at once is still observed" begin

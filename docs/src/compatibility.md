@@ -121,8 +121,16 @@ From 3.7 tmux stops a format after 100 ms and prints what it has by then
 as on a machine that is starved. The calls of a `Program` tell a report that was
 cut off from a whole one and ask again within their deadline. A start fails and
 leaves no pane when tmux cuts off the reply that names the pane, its check that
-the pane is still the start's own, or the process ID and command that the start
-records on it.
+the pane is still the start's own, or the process ID that the start records on
+it.
+
+tmux keeps the terminal of a program that has exited open while the command of
+a `pipe-pane` still has output to read
+([3.7 `window.c`](https://github.com/tmux/tmux/blob/3.7/window.c#L372-L384)), and
+a pane that is removed before that loses the rest. `wait`, `fetch` and
+[`run_program`](@ref) therefore wait for such a pipe, a user's too, and return
+the exit status shortly before their deadline when it is still not done. `close`
+does not wait for it.
 
 The raw command paths meet the same requirements as the typed operations: a
 command line given to `run_command`, `run_batch` or `run_group` is resolved the
