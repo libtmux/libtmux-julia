@@ -68,6 +68,9 @@ end
     @test status("1", "7", "") == (7, nothing)
     @test status("1", "0", "") == (0, nothing)
     @test status("1", "", "15") == (nothing, 15)
+    # tmux has the status before it has closed the terminal.
+    @test status("0", "7", "") == (7, nothing)
+    @test status("0", "", "15") == (nothing, 15)
     # macOS and the BSDs report the signal by name.
     @test status("1", "", "TERM") == (nothing, 15)
     @test status("1", "", "kill") == (nothing, 9)
@@ -94,13 +97,14 @@ end
     @test parse_answer("M%1/1/7///1/10/20/0/41/1|").status == (7, nothing)
     @test parse_answer("M%1/1//TERM/41/1/10/20/0/41/1|").status == (nothing, 15)
     running = parse_answer("M%1/0///41/1/10/20/0/41/1|")
-    @test running.status === nothing && running.named && !running.collected
+    @test running.status === nothing && running.named && !running.closed
     # tmux 3.8 names no process once the terminal is closed, and the program
     # can still run.
     unnamed = parse_answer("M%1/0////1/10/20/0/41/1|")
-    @test unnamed.status === nothing && !unnamed.named && !unnamed.collected
+    @test unnamed.status === nothing && !unnamed.named && !unnamed.closed
     # The status is collected and the terminal is still open.
-    @test parse_answer("M%1/0/7//41/1/10/20/0/41/1|").collected
+    collected = parse_answer("M%1/0/7//41/1/10/20/0/41/1|")
+    @test collected.status == (7, nothing) && !collected.closed
     # Another process in the pane, running or exited, is not the program.
     # Without a named process the command still tells it apart, and a respawn
     # that failed has the process ID -1 on tmux 3.7. From 3.8a an emptied pane
@@ -459,6 +463,14 @@ end
                 @test result.exitcode == 3 && !ispath(ended)
                 rm(hold)
                 @test timedwait(() -> ispath(ended), 30) === :ok
+            end
+            # tmux closes the terminal once nothing is left to read, which
+            # descendants that keep writing prevent.
+            busy = ["sh", "-c", "trap '' HUP; yes & yes & yes & sleep 0.5; exit 3"]
+            with_program(server, busy) do program
+                @test fetch(program; timeout=30).exitcode == 3
+                # The process has been collected, so there is nothing to signal.
+                @test kill(program) === nothing
             end
         end
 

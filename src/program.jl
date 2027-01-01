@@ -252,16 +252,16 @@ function _program_signal_number(text::AbstractString)
     findfirst(==(name), _PROGRAM_SIGNALS)
 end
 
-# `nothing` while the program runs, else `(exitcode, termsignal)`. tmux calls a
-# pane dead once it has closed the terminal and collected the status, so a dead
-# pane holds one of the two.
+# `nothing` while the program runs, else `(exitcode, termsignal)`. tmux has the
+# status once it has collected the program, and calls the pane dead once it has
+# also closed the terminal, so a dead pane holds one of the two.
 function _program_status(
     dead::AbstractString,
     status::AbstractString,
     signal::AbstractString,
 )
-    dead == "0" && return nothing
-    dead == "1" || throw(ArgumentError("unreadable pane state"))
+    dead in ("0", "1") || throw(ArgumentError("unreadable pane state"))
+    dead == "0" && isempty(status) && isempty(signal) && return nothing
     if !isempty(signal)
         number = _program_signal_number(signal)
         number === nothing && throw(ArgumentError("unreadable signal"))
@@ -341,10 +341,8 @@ function _program_parse(
     end
     rows = tryparse(Int, history)
     rows === nothing && throw(CommandError(result, command))
-    # tmux can collect the status before it closes the terminal.
-    collected = !isempty(status) || !isempty(signal)
-    named = !isempty(pane_pid)
-    (; status=state, collected, named, history=rows, bytes=result.stdout)
+    named, closed = !isempty(pane_pid), dead == "1"
+    (; status=state, closed, named, history=rows, bytes=result.stdout)
 end
 
 # A read changes nothing, so a deadline that passes during one is the caller's
@@ -391,7 +389,7 @@ function _program_signal(program::Program, context, signum)
         marker * "sent" in said && return (:sent, result)
         read = _program_parse(result, fields, pane, started, "kill")
         read === nothing && continue
-        read.collected && return (:exited, result)
+        read.status === nothing || return (:exited, result)
         marker * "refused" in said && return (:refused, result)
         marker * "gone" in said && throw(ProgramLost(id, :replaced))
     end
@@ -414,23 +412,30 @@ function _program_sleep(delay, cancel)
     nothing
 end
 
-_program_exited(read) = read.status !== nothing
-
-# Read the pane's state every `interval` seconds until the program has exited.
+# Read the pane's state every `interval` seconds until the program has exited and
+# tmux has closed its terminal, which it does after it has read the last output.
+# A descendant that writes to the terminal can keep tmux from closing it for good,
+# so the status counts without that after a second, or after half of the time that
+# is left when that is less.
+#
 # From 3.8 tmux shows the same for a program that closed its terminal and for a
 # pane that lost its process and its status to a failed respawn, or on 3.8 itself
 # to an emptied pane. There the server's host is asked, at most once a second,
 # whether the program is still there.
 function _program_wait(program::Program, context, interval)
-    asked = UInt64(0)
+    asked, closing = UInt64(0), nothing
     while true
         read = _program_read(program, context)
-        _program_exited(read) && return nothing
-        if !read.named && !read.collected && time_ns() - asked > 1_000_000_000
+        read.closed && return nothing
+        remaining = _snapshot_remaining(context.started, context.budget)
+        if read.status !== nothing
+            closing === nothing && (closing = time() + min(1, remaining / 2))
+            time() < closing || return nothing
+        elseif !read.named && time_ns() - asked > 1_000_000_000
             _program_reading(() -> _program_signal(program, context, 0), context)
             asked = time_ns()
+            remaining = _snapshot_remaining(context.started, context.budget)
         end
-        remaining = _snapshot_remaining(context.started, context.budget)
         _program_sleep(min(interval, remaining), context.cancel)
     end
 end
@@ -447,11 +452,14 @@ end
 # `limit == 0` reads no rows: the status alone.
 function _program_fetch(program::Program, context, interval, limit)
     rows = cld(limit, 80)
+    _program_wait(program, context, interval)
     while true
-        _program_wait(program, context, interval)
         read = _program_read(program, context; rows)
-        # No status in this read: wait for one again.
-        _program_exited(read) || continue
+        if read.status === nothing
+            # Something respawned the pane, and its process may end the same way.
+            _program_wait(program, context, interval)
+            continue
+        end
         text = _program_output(read.bytes)
         if limit > 0 && ncodeunits(text) <= limit && rows < read.history
             rows = min(read.history, 2 * rows)
@@ -657,9 +665,9 @@ end
     wait(program::Program; timeout=5.0, interval=0.05, cancel=nothing)
 
 Block until `program` has exited, reading the pane's state every `interval`
-seconds, and return `nothing`. The exit of `program` itself counts:
-descendants that outlive it, and still hold the pane's terminal, do not delay
-the call.
+seconds, and return `nothing`. The exit of `program` itself counts. Descendants
+that outlive it and still hold the pane's terminal do not delay the call, or by
+about a second when they write to it.
 
 `timeout` is one deadline for the whole wait and raises `DeadlineExceeded`;
 `cancel` is a [`CancellationToken`](@ref). Neither ends the program: it keeps
