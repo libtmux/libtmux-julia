@@ -415,9 +415,9 @@ end
 
 # Read the pane's state every `interval` seconds until the program has exited and
 # tmux has closed its terminal, which it does after it has read the last output.
-# A descendant that writes to the terminal can keep tmux from closing it for good,
-# so the status counts without that after a second, or after half of the time that
-# is left when that is less.
+# A descendant that holds the terminal can keep tmux from closing it for good when
+# bytes are left at the exit, so the status counts without that after a second, or
+# after half of the time that is left when that is less.
 #
 # From 3.8 tmux shows the same for a program that closed its terminal and for a
 # pane that lost its process and its status to a failed respawn, or on 3.8 itself
@@ -671,8 +671,8 @@ end
 
 Block until `program` has exited, reading the pane's state every `interval`
 seconds, and return `nothing`. The exit of `program` itself counts. Descendants
-that outlive it and still hold the pane's terminal do not delay the call, or by
-about a second when they write to it.
+that outlive it and still hold the pane's terminal delay the call by about a
+second at most.
 
 `timeout` is one deadline for the whole wait and raises `DeadlineExceeded`;
 `cancel` is a [`CancellationToken`](@ref). Neither ends the program: it keeps
