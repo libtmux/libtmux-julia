@@ -455,8 +455,10 @@ end
             mktempdir(; prefix="ltj-program-") do directory
                 hold, ended = joinpath(directory, "hold"), joinpath(directory, "ended")
                 touch(hold)
+                # The rows before the exit can still be unread at the exit.
                 script =
-                    "trap '' HUP; (while [ -e \"\$1\" ]; do sleep 0.1; done; " *
+                    "trap '' HUP; seq 1 5000; " *
+                    "(while [ -e \"\$1\" ]; do sleep 0.1; done; " *
                     ": > \"\$2\") & exit 3"
                 command = ["sh", "-c", script, "sh", hold, ended]
                 result = run_program(server, command; timeout=30)
