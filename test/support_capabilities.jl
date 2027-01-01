@@ -91,9 +91,6 @@ using LibTmux
         raw(words...) =
             version -> LibTmux._guard_raw_command(collect(String, words), version)
         layout(text) = version -> LibTmux._check_layout_version(text, version)
-        # The program gate reads the release its operation context checked.
-        program(version) =
-            LibTmux._require_program_release((; checked=Ref{Any}((; version, live=true))))
         # The release before a patch release is the one it patches.
         below(release) =
             occursin(r"[a-z]\z", release) ? release[1:(end-1)] : "next-" * release
@@ -112,7 +109,7 @@ using LibTmux
             "layout-mirrored-main" => layout("main-vertical-mirrored"),
             "layout-json" => layout("{\"layout\": {}}"),
             "program-argv" => LibTmux._require_supported,
-            "program-owned" => program,
+            "program-owned" => LibTmux._require_program_release,
         )
         @test Set(keys(probes)) == Set(c.id for c in capabilities)
         for c in capabilities
