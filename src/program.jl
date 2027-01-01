@@ -41,16 +41,27 @@ function _program_held(pane::PaneRef, started; running::Bool)
     "#{==:$now,$then #{pane_start_command}}"
 end
 
-# The shell command line that sends `signum` to the process `started` on the
-# server's host, if that process is still a child of the tmux server. A program
-# is one until tmux has collected it, and only then can its ID pass to another
-# process. Not every Linux has a `ps` that takes `-p`.
+# The tmux command that sends `signum` to the process `started` on the server's
+# host, if that process is still a child of the tmux server, and answers `sent`,
+# `refused` or `gone`. A program is a child until tmux has collected it, and only
+# then can its ID pass to another process. Not every Linux has a `ps` that takes
+# `-p`.
+#
+# tmux takes only the exit status of a job of `if-shell`. Through tmux 3.7c, a job
+# of `run-shell` that prints or fails after its client has gone ends the whole
+# server, and a caller that gives up ends the client. tmux can also cut off a job
+# and then runs an empty one, which succeeds: so a job fails to say that its check
+# holds, and nothing but the check makes it fail.
 function _program_job(pane::PaneRef, started, signum, marker)
     server = first(split(pane.server.generation, ':'))
     status = "sed -n \"s/^PPid:[^0-9]*//p\" /proc/$started/status"
-    "if [ \$(ps -o ppid= -p $started || $status) -eq $server ]; " *
-    "then kill -$signum $started && echo $(marker)sent || echo $(marker)refused; " *
-    "else echo $(marker)gone; fi"
+    parent = "p=\$(ps -o ppid= -p $started || $status); [ \${p:-0}"
+    answer(check, word, otherwise) =
+        "if-shell 's=0; trap \"exit \\\$s\" 0; $check && s=1' " *
+        "{ $otherwise } { display-message -p -l $marker$word }"
+    gone = answer("$parent -ne $server ]", "gone", "display-message -p -l $(marker)none")
+    refused = answer("$parent -eq $server ]", "refused", gone)
+    answer("$parent -eq $server ] && kill -$signum $started", "sent", refused)
 end
 
 # The largest tail a caller may ask for, and the most one read may return. The
@@ -393,22 +404,26 @@ end
 # Have the tmux server send `signum` to the program, and say what came of it:
 # `:sent`, `:refused`, or `:exited` when there was nothing left to signal. The
 # answer comes from the job that sends it, because tmux can also cut off the
-# check in front of the job, and then sends nothing.
+# check in front of the job, and then sends nothing. It can cut off the job that
+# sends and not the next one, so a refusal counts when it comes twice.
 function _program_signal(program::Program, context, signum)
     pane, started = getfield(program, :_pane), getfield(program, :_pid)
     id, held = string(pane.id), _program_held(pane, started; running=true)
+    refused = false
     while true
         marker = _screen_marker()
-        job = "run-shell '$(_program_job(pane, started, signum, marker))'"
-        args = ["if-shell", "-F", "-t", id, held, job]
+        args = ["if-shell", "-F", "-t", id, held]
+        push!(args, _program_job(pane, started, signum, marker))
         result, fields = _program_command(context, pane, args; marker)
         said = split(decode_text(result.stdout; invalid=:replace), '\n')
         marker * "sent" in said && return (:sent, result)
         read = _program_parse(result, fields, pane, started, "kill")
         read === nothing && continue
         read.status === nothing || return (:exited, result)
-        marker * "refused" in said && return (:refused, result)
         marker * "gone" in said && throw(ProgramLost(id, :replaced))
+        marker * "refused" in said || continue
+        refused && return (:refused, result)
+        refused = true
     end
 end
 

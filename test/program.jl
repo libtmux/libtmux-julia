@@ -336,17 +336,20 @@ end
 
         @testset "a signal is sent or named as not sent" begin
             # The client gives tmux a check that is empty, which is what tmux
-            # makes of one it cuts off, or a job whose signal is refused.
+            # makes of one it cuts off, the same for the job that sends, or a job
+            # whose signal is refused.
             edit = raw"""
-                for switch in check job; do
+                for switch in check job refusal; do
                     [ -e "$0.$switch" ] || continue
                     case "$*" in *'#{==:#{pane_id}'*) ;; *) continue ;; esac
-                    rm "$0.$switch"
+                    [ "$switch" = refusal ] || rm "$0.$switch"
                     for argument; do
                         shift
                         case "$switch $argument" in
                         'check #{==:#{pane_id}'*) argument= ;;
-                        'job run-shell '*)
+                        "job if-shell 's="*)
+                            argument="if-shell ''${argument#*&& s=??}" ;;
+                        "refusal if-shell 's="*)
                             argument="${argument%%kill -*}false -${argument#*kill -}" ;;
                         esac
                         set -- "$@" "$argument"
@@ -354,12 +357,22 @@ end
                 done
                 """
             scripted_program(server, edit) do scripted, script
-                program = start_program(scripted, ["sleep", "300"]; timeout=30)
-                touch(script * ".job")
-                failure = program_failure(() -> kill(program))
-                @test !ispath(script * ".job")
+                # It counts the signals that arrive.
+                counted = "n=0; trap 'n=\$((n+1)); echo got \$n' INT; echo ready; "
+                counted *= "while :; do sleep 0.1; done"
+                program = start_program(scripted, ["sh", "-c", counted]; timeout=30)
+                wait_for_text(server, program.pane, "ready"; baseline=true, timeout=30)
+                touch(script * ".refusal")
+                failure = program_failure(() -> kill(program, Base.SIGINT))
+                rm(script * ".refusal")
                 @test failure isa CommandError && failure.command == "kill"
+                # A job that was cut off sends nothing, and is asked for again.
+                touch(script * ".job")
+                @test kill(program, Base.SIGINT) === nothing && !ispath(script * ".job")
+                wait_for_text(server, program.pane, "got 1"; baseline=true, timeout=30)
                 @test_throws DeadlineExceeded wait(program; timeout=0.5)
+                shown_rows = native("capture-pane", "-p", "-t", string(program.pane.id))
+                @test count(startswith("got"), shown_rows) == 1
                 # A check that was cut off sends nothing, and is made again.
                 touch(script * ".check")
                 @test kill(program) === nothing && !ispath(script * ".check")
@@ -484,6 +497,49 @@ end
                     end
                 end
             end
+        end
+
+        @testset "a signal that is given up leaves the server alone" begin
+            # Through tmux 3.7c the server ends when a job of `run-shell` prints
+            # or fails after its client has gone. This `ps` holds the job until
+            # the caller has given up, and can hide the process from it.
+            mktempdir(; prefix="ltj-program-") do directory
+                gate, asked, hidden = joinpath.(directory, ("gate", "asked", "hidden"))
+                ps = joinpath(directory, "ps")
+                write(
+                    ps,
+                    """#!/bin/sh
+echo >> $asked
+for i in \$(seq 300); do [ -e $gate ] && sleep 0.1; done
+[ -e $hidden ] && echo 1 || exec $(Sys.which("ps")) "\$@"
+echo >> $asked.done
+""",
+                )
+                chmod(ps, 0o700)
+                path = only(native("show-environment", "-g", "PATH"))
+                name, value = split(path, '='; limit=2)
+                native("set-environment", "-g", name, "$directory:$value")
+                for late in (false, true), hides in (false, true)
+                    program = start_program(server, ["sleep", "300"]; timeout=30)
+                    foreach(file -> rm(file; force=true), (asked, hidden))
+                    touch(gate)
+                    hides && touch(hidden)
+                    token = CancellationToken()
+                    given_up = @async program_failure() do
+                        kill(program; timeout=late ? 5 : 60, cancel=token)
+                    end
+                    @test timedwait(() -> ispath(asked), 30) === :ok
+                    late || cancel!(token)
+                    @test fetch(given_up) isa (late ? DeadlineExceeded : RequestCancelled)
+                    rm(gate)
+                    # The job ends now, and the server with both sessions stays.
+                    sleep(1)
+                    @test length(sessions_now()) == 2 && "keep" in sessions_now()
+                    @test close(program) === nothing
+                end
+                native("set-environment", "-g", name, value)
+            end
+            @test panes_now() == entry && sessions_now() == ["keep"]
         end
 
         @testset "a descendant that holds the terminal does not delay the exit" begin

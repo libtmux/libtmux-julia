@@ -58,9 +58,6 @@
           ]
         },
         {
-          "command": "run-shell"
-        },
-        {
           "command": "run-shell",
           "flags": [
             "-C"
@@ -74,6 +71,9 @@
         },
         {
           "command": "list-panes"
+        },
+        {
+          "command": "if-shell"
         },
         {
           "command": "if-shell",

@@ -163,6 +163,18 @@ the tty stops (the `event_del` line in
 [CHANGES](https://github.com/tmux/tmux/blob/3.6a/CHANGES#L21), `tty_stop_tty`
 in `tty.c`).
 
+### Shell jobs that outlast their client
+
+From 3.5 to 3.7c the tmux server exits, with every session, when a job of
+`run-shell` prints or fails after its client has gone: tmux prints to that
+client ([3.7 `file.c`](https://github.com/tmux/tmux/blob/3.7/file.c#L183-L191)),
+and only 3.8 checks that it is still there
+([3.8 `file.c`](https://github.com/tmux/tmux/blob/3.8/file.c#L183-L192)).
+A timeout or a cancellation ends the client, as the end of your own process can.
+On these releases give `run_command(server, "run-shell", ...)` a job that prints
+nothing and succeeds, or pass `-b`, or use `if-shell`, whose job may print and
+fail. Owned programs send their signals from `if-shell`.
+
 `paste_bytes`, `paste_text` and workspace commands that paste work on 3.3a.
 Before 3.4 the paste itself deletes its staging buffer (`paste-buffer -d`),
 because deleting by a missing name can take an unrelated buffer; a paste that
