@@ -1283,3 +1283,27 @@ end
         @test close(program) === nothing && !isopen(program)
     end
 end
+
+@testset "a program can be all that a server holds" begin
+    program_server() do server, keep, native
+        program_supported || return nothing
+        # The server outlives its last session, and then tmux has no current
+        # target to look for a pane from.
+        native("set-option", "-s", "exit-empty", "off")
+        program = start_program(server, ["sh", "-c", "exit 7"]; timeout=30)
+        native("kill-session", "-t", "keep")
+        @test fetch(program; timeout=30).exitcode == 7
+        @test close(program) === nothing && isempty(native("list-sessions"))
+        program = start_program(server, ["sleep", "300"]; timeout=30)
+        native("kill-pane", "-t", string(program.pane.id))
+        for call in (() -> wait(program), () -> fetch(program), () -> kill(program))
+            failure = program_failure(call)
+            @test failure isa ProgramLost && failure.reason === :pane_gone
+        end
+        @test close(program) === nothing && !isopen(program)
+        # Here the removal ends the server as well.
+        program = start_program(server, ["sleep", "300"]; timeout=30)
+        native("set-option", "-s", "exit-empty", "on")
+        @test close(program) === nothing && !isopen(program)
+    end
+end

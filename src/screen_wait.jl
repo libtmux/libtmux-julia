@@ -70,8 +70,8 @@ function _screen_remaining(screen::ScreenWatch)
 end
 
 # The state a failed read names, by the package's own server-gone rules plus
-# tmux's pane lookup failures. `nothing` means the read does not say; the
-# caller keeps the error.
+# tmux's pane lookup failures. A server without a session has no current target and
+# no pane. `nothing` means the read does not say; the caller keeps the error.
 function _screen_gone(stderr::AbstractString)
     lines = [rstrip(line, '\r') for line in split(stderr, '\n')]
     if _server_gone(stderr) || "lost server" in lines
@@ -79,6 +79,7 @@ function _screen_gone(stderr::AbstractString)
     end
     any(
         line ->
+            line == "no current target" ||
             startswith(line, "can't find pane") ||
             startswith(line, "can't find window") ||
             startswith(line, "can't find session"),
