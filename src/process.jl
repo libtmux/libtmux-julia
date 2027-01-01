@@ -92,6 +92,11 @@ function Base.showerror(io::IO, e::CommandError)
         preview = decode_text(@view(bytes[1:min(length(bytes), 256)]); invalid=:replace)
         print(io, ": ", repr(rstrip(preview)))
         length(bytes) > 256 && print(io, " (diagnostic truncated)")
+    else
+        # A hook that runs a shell command which fails reports it as output.
+        text = decode_text(e.result.stdout; invalid=:replace)
+        reason = match(r"^'.*' (?:returned|terminated by signal) \d+$"m, text)
+        reason === nothing || print(io, ": ", repr(first(reason.match, 256)))
     end
 end
 

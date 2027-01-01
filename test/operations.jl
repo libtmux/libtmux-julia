@@ -195,6 +195,17 @@ end
         @test LibTmux._pane_command_args(["/bin/a=b"], nothing) ==
               ["/bin/sh", "-c", "exec \"\$0\"", "/bin/a=b"]
     end
+    @testset "a hook that fails is named" begin
+        # tmux reports the shell command of a hook as output, not as an error.
+        function report(stdout, stderr)
+            result = CommandResult(Vector{UInt8}(stdout), Vector{UInt8}(stderr), 1, 0)
+            sprint(showerror, CommandError(result, "new-window"))
+        end
+        failed = "'exit 1' returned 1"
+        @test endswith(report("1 2 %3\n$failed\n", ""), repr(failed))
+        @test endswith(report("$failed\n", "no space\n"), repr("no space"))
+        @test endswith(report("1 2 %3\n", ""), "(exit 1, signal 0)")
+    end
 end
 
 @testset "creation environment, indices and focus" begin
