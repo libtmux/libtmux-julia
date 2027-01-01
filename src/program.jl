@@ -565,6 +565,11 @@ function _program_abandon(server::Server, name)
     end
 end
 
+# Whether a removal found no pane `id`. tmux 3.7 still reports on a pane that has
+# left every session, for as long as a user's hook holds up its end.
+_program_unlinked(result::CommandResult, id) =
+    any(==("can't find pane: $id"), _stderr_lines(result))
+
 # End and remove what a start that failed left in the pane of `program`. The
 # client may have been cut off before it could report the process, so the pane is
 # asked. A pane that still holds the placeholder called `name` goes at once, and so
@@ -591,7 +596,8 @@ function _program_undo(program::Program, name)
     state = "#{?$unused,unused,#{?$cut,cut,$_PROGRAM_SAME}}"
     fields = :cut
     while true
-        _, fields = _program_command(context, pane, args; state)
+        result, fields = _program_command(context, pane, args; state)
+        _program_unlinked(result, id) && break
         fields === :cut && continue
         fields isa AbstractVector && last(fields) in ("unused|", "cut|") || break
     end
@@ -808,6 +814,7 @@ function _program_remove(program::Program, context)
     while true
         args = ["if-shell", "-F", "-t", id, own, "kill-pane -t $id"]
         result, fields = _program_command(context, pane, args)
+        _program_unlinked(result, id) && return nothing
         try
             _program_parse(result, fields, pane, started, "close")
         catch error

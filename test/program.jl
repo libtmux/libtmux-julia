@@ -1156,6 +1156,33 @@ exec $(repr(server.tmux)) "\$@"
             @test panes_now() == entry && sessions_now() == ["keep"]
         end
 
+        @testset "a slow hook does not hold up a removal" begin
+            # tmux 3.7 reports on a removed pane until the hooks before its end
+            # have run. This one waits for the gate, 30 seconds at most.
+            mktempdir(; prefix="ltj-program-") do directory
+                gate = joinpath(directory, "gate")
+                touch(gate)
+                hold = "for i in \$(seq 300); do [ -e $gate ] && sleep 0.1; done"
+                native("set-hook", "-g", "window-linked", "run-shell '$hold'")
+                command = ["sh", "-c", "exit 7"]
+                @test run_program(server, command; session=keep, timeout=60).exitcode == 7
+                @test panes_now() == entry
+                # A start that fails once its pane exists removes it as well.
+                refuse = "case \"\$*\" in *respawn-pane*) exit 1 ;; esac"
+                script = joinpath(directory, "tmux")
+                write(script, "#!/bin/sh\n$refuse\nexec $(repr(server.tmux)) \"\$@\"\n")
+                chmod(script, 0o700)
+                refusing = Server(socket_path=server.socket_path, tmux=script)
+                failure = program_failure() do
+                    start_program(refusing, command; session=keep, timeout=60)
+                end
+                @test failure isa CommandError && failure.command == "start_program"
+                @test panes_now() == entry
+                native("set-hook", "-gu", "window-linked")
+                rm(gate)
+            end
+        end
+
         @testset "a pane that something else removed is a named loss" begin
             for attached in (false, true)
                 # With a client attached, tmux answers a read of a missing
