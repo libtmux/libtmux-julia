@@ -222,6 +222,28 @@ function Base.showerror(io::IO, e::ProgramLost)
     end
 end
 
+"""
+    ProgramCleanupError
+
+Raised by [`with_program`](@ref) and [`run_program`](@ref) when the block
+returned and the program's pane could not be removed. `value` is what the block
+returned, which for `run_program` is the [`ProgramResult`](@ref), and `cause` is
+the failure of the removal. The pane may still exist.
+
+versionadded: 0.1.2
+"""
+struct ProgramCleanupError <: LibTmuxError
+    value::Any
+    cause::Exception
+end
+
+Base.showerror(io::IO, e::ProgramCleanupError) = print(
+    io,
+    "the block returned, and its value is kept in this error, but the program's ",
+    "pane could not be removed: ",
+    sprint(showerror, e.cause),
+)
+
 function _program_signal_number(text::AbstractString)
     number = tryparse(Int, text)
     number === nothing || return number > 0 ? number : nothing
@@ -740,6 +762,27 @@ function _program_end(program::Program)
     end
 end
 
+# Remove the program's pane, and return once tmux reports that it is gone. Whether
+# a hook on the removal failed does not matter.
+function _program_remove(program::Program, context)
+    pane, started = getfield(program, :_pane), getfield(program, :_pid)
+    id = string(pane.id)
+    own = "#{==:#{pane_id}/#{pid}:#{start_time},$id/$(pane.server.generation)}"
+    while true
+        args = ["if-shell", "-F", "-t", id, own, "kill-pane -t $id"]
+        result, fields = _program_command(context, pane, args...)
+        try
+            _program_parse(result, fields, pane, started, "close")
+        catch error
+            # Another generation of the server never held this pane, and a
+            # server that is gone holds nothing.
+            error isa StaleReference && return nothing
+            error isa ProgramLost || rethrow()
+            error.reason === :replaced || return nothing
+        end
+    end
+end
+
 """
     close(program::Program; timeout=5.0, cancel=nothing)
 
@@ -748,29 +791,16 @@ terminal, which ends a program that is still running unless it ignores the
 hangup; send `kill(program, Base.SIGKILL)` first to such a program. Nothing
 else is removed: the window and session go only when this pane was the last
 one in them. Closing twice is harmless, and so is closing after the pane or the
-server is already gone.
+server is already gone. The call returns once the pane is gone, also when a
+user's `after-kill-pane` hook fails.
 
 versionadded: 0.1.2
 """
 function Base.close(program::Program; timeout::Real=5.0, cancel=nothing)
     lock(getfield(program, :_lock)) do
         getfield(program, :_closed) && return nothing
-        pane = getfield(program, :_pane)
-        result = try
-            context = _target_context(getfield(program, :_server), pane; timeout, cancel)
-            _operation_command(context, "kill-pane", "-t", string(pane.id); check=false)
-        catch error
-            # Another generation of the server never held this pane, and a
-            # server that is gone holds nothing.
-            error isa StaleReference ||
-                (error isa CommandError && _program_gone(error.result)) ||
-                rethrow()
-            nothing
-        end
-        result === nothing ||
-            (result.exitcode == 0 && result.termsignal == 0) ||
-            _program_gone(result) ||
-            throw(CommandError(result, "close"))
+        context = _operation_context(getfield(program, :_server); timeout, cancel)
+        _program_remove(program, context)
         setfield!(program, :_closed, true)
         nothing
     end
@@ -781,8 +811,8 @@ end
 
 Start `command` as [`start_program`](@ref) does, call `f(program)` and return
 its value, removing the program's pane on the way out whether `f` returned or
-raised. When both `f` and the removal fail, a `CompositeException` holds both
-failures.
+raised. When only the removal fails, a [`ProgramCleanupError`](@ref) holds the
+value of `f`. When `f` fails as well, a `CompositeException` holds both failures.
 
 # Examples
 
@@ -806,9 +836,9 @@ versionadded: 0.1.2
 """
 function with_program(f, server::Server, command; kwargs...)
     program = start_program(server, command; kwargs...)
-    primary = nothing
+    primary = value = nothing
     try
-        f(program)
+        value = f(program)
     catch error
         primary = error
         rethrow()
@@ -816,8 +846,10 @@ function with_program(f, server::Server, command; kwargs...)
         try
             close(program)
         catch cleanup
-            primary === nothing ? throw(cleanup) :
-            throw(CompositeException([primary, cleanup]))
+            throw(
+                primary === nothing ? ProgramCleanupError(value, cleanup) :
+                CompositeException([primary, cleanup]),
+            )
         end
     end
 end
@@ -838,7 +870,8 @@ is removed, and `DeadlineExceeded` or `RequestCancelled` is raised. The program
 gets `SIGTERM`, and `SIGKILL` when it still runs two seconds later; its
 descendants get only the hangup of the terminal. This cleanup has its own
 budget, so it still runs after the deadline, and a failure of it joins the first
-one in a `CompositeException`.
+one in a `CompositeException`. When the program has ended and only the removal
+of its pane fails, [`ProgramCleanupError`](@ref) holds the result.
 
 # Examples
 

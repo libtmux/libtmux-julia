@@ -360,7 +360,9 @@ end
                 touch(script * ".check")
                 @test kill(program) === nothing && !ispath(script * ".check")
                 @test fetch(program; timeout=30).termsignal == Base.SIGTERM
-                @test close(program) === nothing
+                # The same for the check in front of the removal.
+                touch(script * ".check")
+                @test close(program) === nothing && !ispath(script * ".check")
                 @test panes_now() == entry && sessions_now() == ["keep"]
             end
         end
@@ -471,7 +473,7 @@ end
         end
 
         @testset "a hook that prints or fails changes no result" begin
-            hooks = ("after-set-option", "after-capture-pane")
+            hooks = ("after-set-option", "after-capture-pane", "after-kill-pane")
             for hook in hooks, action in ("run-shell 'exit 1'", "display-message -p noise")
                 # What a hook on the capture prints is part of the capture.
                 max_bytes = hook == "after-capture-pane" ? 0 : 65536
@@ -481,6 +483,21 @@ end
                 end
                 native("set-hook", "-gu", hook)
                 @test result isa ProgramResult && result.exitcode == 7
+                @test panes_now() == entry && sessions_now() == ["keep"]
+            end
+        end
+
+        @testset "a removal that fails keeps the result" begin
+            refuse = raw"""case "$*" in *kill-pane*) echo refused >&2; exit 1 ;; esac"""
+            scripted_program(server, refuse) do scripted, script
+                failure = program_failure() do
+                    run_program(scripted, ["sh", "-c", "exit 7"]; timeout=30)
+                end
+                @test failure isa ProgramCleanupError
+                @test failure.value isa ProgramResult && failure.value.exitcode == 7
+                @test failure.cause isa CommandError && failure.cause.command == "close"
+                @test occursin("tmux close failed", sprint(showerror, failure))
+                native("kill-pane", "-t", only(setdiff(panes_now(), entry)))
                 @test panes_now() == entry && sessions_now() == ["keep"]
             end
         end
