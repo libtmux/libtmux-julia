@@ -26,6 +26,15 @@ and signal are exact.
 `capabilities.json` lists the program run as `program-owned`, from 3.7, and the
 literal argv of the creation operations as `program-argv`, from 3.3a. (#152)
 
+#### A command of one element starts without a shell
+
+`new_session`, `new_window`, `split_window` and the respawn operations start a
+`command` of one element through `/usr/bin/env`. The `/bin/sh` they used before
+can write its own warnings into the pane, as bash does for a locale that is not
+installed. Only a name that holds `=` still goes through `/bin/sh`.
+`pane_start_command` shows the new wrapper. A `CommandError` whose command
+printed no diagnostic now names the hook that failed. (#152)
+
 #### `libtmux-mcp` requires `ModelContextProtocol` `0.7.3`
 
 `LibTmuxMCP` pins `ModelContextProtocol` to `=0.7.3` (previously `=0.7.1`). That
