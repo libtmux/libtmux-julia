@@ -328,11 +328,12 @@ function _program_parse(
     # that closed it runs on. The command still tells most replacements apart,
     # and a pane without a terminal name was emptied (tmux 3.8a and later).
     expected = string(started)
-    same == "1|" &&
+    held =
+        same == "1|" &&
         recorded == expected &&
         tty == "1" &&
-        (isempty(pane_pid) || pane_pid == expected) ||
-        throw(ProgramLost(target, :replaced))
+        (isempty(pane_pid) || pane_pid == expected)
+    held || throw(ProgramLost(target, :replaced))
     state = try
         _program_status(dead, status, signal)
     catch error
