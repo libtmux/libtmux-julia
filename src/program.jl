@@ -499,22 +499,25 @@ function _require_program_release(release)
     _require_release(release, PROGRAM_MINIMUM_TMUX, :start_program, "an owned program")
 end
 
-# Replace the placeholder with the program and record the program on the pane, in
-# one command line: the pane is retained before the program can exit, tmux draws
-# no "Pane is dead" line into the program's output, and no hook runs between the
-# start and the record, which names the process before tmux can collect it or
-# anything can replace it.
-_program_launch_args(id, launch) = vcat(
+# Replace the placeholder called `name` with the program and record the program on
+# the pane, in one command line: the pane is retained before the program can exit,
+# tmux draws no "Pane is dead" line into the program's output, and no hook runs
+# from the check of the placeholder to the record, which names the process before
+# tmux can collect it or anything can replace it. tmux drops the rest of the line
+# when `if-shell` picks a command that it does not know, and prints that command.
+const _PROGRAM_TAKEN = "'something else respawned the new pane'"
+_program_launch_args(id, name, launch) = vcat(
     ["set-option", "-p", "-t", id, "remain-on-exit", "on", ";"],
     ["set-option", "-p", "-t", id, "remain-on-exit-format", "", ";"],
+    ["if-shell", "-F", "-t", id, _program_named(name), "", _PROGRAM_TAKEN, ";"],
     ["respawn-pane", "-k", "-t", id],
     launch,
     [";", "set-option", "-p", "-F", "-t", id, _PROGRAM_OPTION, _PROGRAM_RECORD],
 )
 
 # Start the program in `pane` and return its process ID.
-function _program_launch(context, pane::PaneRef, launch)
-    args = _program_launch_args(string(pane.id), launch)
+function _program_launch(context, pane::PaneRef, name, launch)
+    args = _program_launch_args(string(pane.id), name, launch)
     result, fields = _program_command(context, pane, args)
     while fields === :cut
         # The program has started: only the report is asked for again.
@@ -628,7 +631,8 @@ Arguments are checked before tmux is asked for anything, so an invalid
 passes its deadline after the pane exists, a program that was already started is
 ended as [`run_program`](@ref) ends one, the pane is removed and the failure is
 raised; a cleanup failure joins it in a `CompositeException`. The cleanup has a
-budget of its own.
+budget of its own. When something else respawned the new pane first, the start
+fails with a `CommandError`, and that pane and its process stay.
 
 A program that cannot be executed counts as a program that exited at once, and
 its [`ProgramResult`](@ref) says so.
@@ -646,14 +650,14 @@ function start_program(
     command isa AbstractVector{<:AbstractString} ||
         throw(ArgumentError("command must be an argv vector"))
     launch = _creation_args(command, nothing, start_directory, environment)
+    name = "libtmux-program-" * first(replace(string(uuid4()), "-" => ""), 16)
     # A pane ID has at most ten digits.
     longest = "%" * "9"^10
     report = _program_report(longest, _screen_marker())
     _check_command_length(
         server,
-        vcat(_program_launch_args(longest, launch), [";"], report),
+        vcat(_program_launch_args(longest, name, launch), [";"], report),
     )
-    name = "libtmux-program-" * first(replace(string(uuid4()), "-" => ""), 16)
     placeholder = _creation_args(_program_placeholder(name), nothing, nothing)
     template = _format_template(["pid", "start_time", "socket_path", "pane_id"])
     context = _operation_context(server; kwargs...)
@@ -672,7 +676,7 @@ function start_program(
         created = _operation_command(context, args..., placeholder...; _version_guard)
         pane = _creation_reference(PaneRef, created; expected)
         program = Program(server, pane, 0, ReentrantLock(), false)
-        setfield!(program, :_pid, _program_launch(context, pane, launch))
+        setfield!(program, :_pid, _program_launch(context, pane, name, launch))
         return program
     catch error
         try

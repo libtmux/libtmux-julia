@@ -906,7 +906,7 @@ exec $(repr(server.tmux)) "\$@"
                 names = Set(sent[i+1] for i in findall(==(";"), sent))
                 # tmux runs the last argument of an `if-shell` itself.
                 for i in findall(==("if-shell"), sent)
-                    sent[i+2] == "-t" && push!(names, first(split(sent[i+5])))
+                    sent[i+2] == "-t" && union!(names, first(split(sent[i+5]), 1))
                 end
                 listed = LibTmux._capability("program-owned").commands
                 @test setdiff(names, ["display-message"]) ==
@@ -1120,7 +1120,7 @@ exec $(repr(server.tmux)) "\$@"
                 # A hook holds up a start until its pane was taken: after the
                 # program was recorded, and the caller gives up, or while the
                 # pane still holds the placeholder.
-                for session in (nothing, keep), recorded in (true,)
+                for session in (nothing, keep), recorded in (true, false)
                     gate, started = fresh("gate"), fresh("started")
                     touch(gate)
                     hold = "run-shell 'while [ -e $gate ]; do sleep 0.1; done'"
