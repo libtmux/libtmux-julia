@@ -450,11 +450,11 @@ end
 _program_gone(result::CommandResult) =
     _screen_gone(decode_text(result.stderr; invalid=:replace)) !== nothing
 
-# The release the registry states for `program-owned`, read before any command
-# is sent, so a refused call creates no pane. A daemon below the library's own
-# floor is refused as every other operation refuses it.
-function _require_program_release(context)
-    release = _checked_release(context)
+# The release the registry states for `program-owned`. It is checked before any
+# command is sent, and again for the daemon that the creation reaches, so a
+# refused call creates no pane. A daemon below the library's own floor is refused
+# as every other operation refuses it.
+function _require_program_release(release)
     _require_supported(release)
     _require_release(release, PROGRAM_MINIMUM_TMUX, :start_program, "an owned program")
 end
@@ -491,31 +491,64 @@ function _program_recorded(fields)
     pid === nothing || pid <= 1 ? nothing : pid
 end
 
+_program_named(name) = "#{m:*" * name * "*,#{pane_start_command}}"
+
 # Remove the pane whose placeholder is called `name`, if tmux made one. The
 # caller has no ID for it: the creation was cut short, or its reply could not be
-# read. tmux checks the name again in the command that removes the pane.
+# read. tmux checks the name again in the command that removes the pane, and the
+# list is read until no pane has the name.
 function _program_abandon(server::Server, name)
     context = _operation_context(server)
-    named = "#{m:*" * name * "*,#{pane_start_command}}"
-    listed = _operation_command(
-        context,
-        "list-panes",
-        "-a",
-        "-f",
-        named,
-        "-F",
-        "#{pane_id}";
-        check=false,
-    )
-    listed.exitcode == 0 ||
-        _program_gone(listed) ||
-        throw(CommandError(listed, "start_program"))
-    for id in unique(split(decode_text(listed.stdout; invalid=:replace), '\n'))
-        occursin(r"^%[0-9]+$", id) || continue
-        id, kill = String(id), "kill-pane -t " * id
-        _operation_command(context, "if-shell", "-F", "-t", id, named, kill)
+    named = _program_named(name)
+    while true
+        marker = _screen_marker()
+        row = marker * named * "#{pane_id}#{l:|}"
+        listed = _operation_command(context, "list-panes", "-a", "-F", row; check=false)
+        lines = split(decode_text(listed.stdout; invalid=:replace), '\n')
+        rows = [chopprefix(line, marker) for line in lines if startswith(line, marker)]
+        isempty(rows) &&
+            listed.exitcode != 0 &&
+            !_program_gone(listed) &&
+            throw(CommandError(listed, "start_program"))
+        found = unique(filter(startswith("1%"), rows))
+        isempty(found) && all(endswith("|"), rows) && return nothing
+        for row in filter(endswith("|"), found)
+            id = String(row[2:(end-1)])
+            removal = ["if-shell", "-F", "-t", id, named, "kill-pane -t " * id]
+            _operation_command(context, removal...; check=false)
+        end
     end
-    nothing
+end
+
+# End and remove what a start that failed left in the pane of `program`. The
+# client may have been cut off before it could report the process, so the pane is
+# asked. A pane that still holds the placeholder called `name` goes at once, and
+# the rest of an unfinished command line finds no pane to start the program in.
+function _program_undo(program::Program, name)
+    pane = getfield(program, :_pane)
+    context = _operation_context(getfield(program, :_server))
+    id = string(pane.id)
+    target = ["if-shell", "-F", "-t", id]
+    waiting = [target; _program_named(name); "kill-pane -t $id"]
+    # tmux can cut the record off too, and then it is completed. A whole one is
+    # left alone, because a user's hook can hold up every `set-option`.
+    recorded = "#{s/ .*//:$_PROGRAM_OPTION}"
+    whole = "#{?pane_pid,#{pane_pid},$recorded} #{pane_start_command}"
+    completion = "set-option -p -F -t $id $_PROGRAM_OPTION '$whole'"
+    args = [waiting; ";"; target; "#{!=:#{$_PROGRAM_OPTION},$whole}"; completion]
+    fields = :cut
+    while fields === :cut
+        _, fields = _program_command(context, pane, args...)
+    end
+    pid = _program_recorded(fields)
+    try
+        if pid !== nothing
+            setfield!(program, :_pid, pid)
+            _program_end(program)
+        end
+    finally
+        close(program)
+    end
 end
 
 """
@@ -539,10 +572,12 @@ The daemon must be tmux 3.7 or later. An older one raises
 `UnsupportedCapability` before tmux is asked for a pane, so nothing is created.
 
 Arguments are checked before tmux is asked for anything, so an invalid
-`command` or `environment` raises `ArgumentError` and creates no pane. When
-the start fails, is cancelled or passes its deadline after the pane exists, the
-pane is removed and the failure is raised; a cleanup failure joins it in a
-`CompositeException`. The removal has a budget of its own.
+`command` or `environment`, or a command line above 14 KiB, raises
+`ArgumentError` and creates no pane. When the start fails, is cancelled or
+passes its deadline after the pane exists, a program that was already started is
+ended as [`run_program`](@ref) ends one, the pane is removed and the failure is
+raised; a cleanup failure joins it in a `CompositeException`. The cleanup has a
+budget of its own.
 
 A program that cannot be executed counts as a program that exited at once, and
 its [`ProgramResult`](@ref) says so.
@@ -560,29 +595,35 @@ function start_program(
     command isa AbstractVector{<:AbstractString} ||
         throw(ArgumentError("command must be an argv vector"))
     launch = _creation_args(command, nothing, start_directory, environment)
+    # A pane ID has at most ten digits.
+    longest = "%" * "9"^10
+    report = _program_report(longest, _screen_marker())
+    _check_command_length(server, [_program_launch_args(longest, launch); ";"; report])
     name = "libtmux-program-" * first(replace(string(uuid4()), "-" => ""), 16)
     placeholder = _creation_args(_program_placeholder(name), nothing, nothing)
     template = _format_template(["pid", "start_time", "socket_path", "pane_id"])
     context = _operation_context(server; kwargs...)
-    _require_program_release(context)
+    _require_program_release(_checked_release(context))
     if session === nothing
         args = ["new-session", "-d", "-P", "-F", template, "-s", name]
         expected = nothing
     else
-        context = _target_context(server, session; kwargs...)
+        _require_target(context, session)
         args = ["new-window", "-d", "-P", "-F", template, "-t", string(session.id) * ":"]
         expected = session.server
     end
     program = nothing
     try
-        created = _operation_command(context, args..., placeholder...)
+        _version_guard = _require_program_release
+        created = _operation_command(context, args..., placeholder...; _version_guard)
         pane = _creation_reference(PaneRef, created; expected)
         program = Program(server, pane, 0, ReentrantLock(), false)
         setfield!(program, :_pid, _program_launch(context, pane, launch))
         return program
     catch error
         try
-            program === nothing ? _program_abandon(server, name) : close(program)
+            program === nothing ? _program_abandon(server, name) :
+            _program_undo(program, name)
         catch cleanup
             throw(CompositeException([error, cleanup]))
         end
@@ -792,12 +833,12 @@ its status and the tail of its output as `fetch` does, and removes its pane.
 `max_bytes=0` reads the status alone.
 
 `timeout` is one deadline for the start, the wait and the read. When it
-passes, or `cancel` fires, the program is ended, its pane is removed, and
-`DeadlineExceeded` or `RequestCancelled` is raised. The program gets `SIGTERM`,
-and `SIGKILL` when it still runs two seconds later; its descendants get only the
-hangup of the terminal. This cleanup has its own budget, so it still runs after
-the deadline, and a failure of it joins the first one in a `CompositeException`.
-A deadline that passes within the start removes the pane alone.
+passes, or `cancel` fires, also within the start, the program is ended, its pane
+is removed, and `DeadlineExceeded` or `RequestCancelled` is raised. The program
+gets `SIGTERM`, and `SIGKILL` when it still runs two seconds later; its
+descendants get only the hangup of the terminal. This cleanup has its own
+budget, so it still runs after the deadline, and a failure of it joins the first
+one in a `CompositeException`.
 
 # Examples
 

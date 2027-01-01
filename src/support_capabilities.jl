@@ -80,7 +80,7 @@ const _CAPABILITIES = _Capability[
             _CapabilityCommand("run-shell"),
             _CapabilityCommand("run-shell", "-C"),
             _CapabilityCommand("capture-pane", "-S"),
-            _CapabilityCommand("list-panes", "-f"),
+            _CapabilityCommand("list-panes"),
             _CapabilityCommand("if-shell", "-F"),
             _CapabilityCommand("kill-pane"),
         ],

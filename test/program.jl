@@ -292,6 +292,44 @@ end
             end
         end
 
+        @testset "a start that is given up ends the program it started" begin
+            # The hook holds up the start once the program has been recorded.
+            # The program closes its terminal, so that on tmux 3.8 the record is
+            # all that still names it.
+            mktempdir(; prefix="ltj-program-") do directory
+                gate = joinpath(directory, "gate")
+                touch(gate)
+                hold = "run-shell 'while [ -e $gate ]; do sleep 0.1; done'"
+                hook = "if-shell -F '#{@libtmux-program}' \"$hold\""
+                native("set-hook", "-g", "after-set-option", hook)
+                for (name, start) in (("start", start_program), ("run", run_program)),
+                    (place, session) in (("own", nothing), ("caller", keep))
+
+                    file = joinpath(directory, name * "-" * place)
+                    token = CancellationToken()
+                    call = @async program_failure() do
+                        argv = detached_argv(file, "HUP")
+                        start(server, argv; session, timeout=60, cancel=token)
+                    end
+                    @test timedwait(() -> ispath(file), 30) === :ok
+                    cancel!(token)
+                    @test fetch(call) isa RequestCancelled && !still_runs(file)
+                    @test panes_now() == entry && sessions_now() == ["keep"]
+                end
+                # The same for a deadline, and for a program that ignores the
+                # first signal too.
+                file = joinpath(directory, "deadline")
+                failure = program_failure() do
+                    run_program(server, detached_argv(file, "HUP TERM"); timeout=8)
+                end
+                @test failure isa DeadlineExceeded && failure.sent
+                @test ispath(file) && !still_runs(file)
+                @test panes_now() == entry && sessions_now() == ["keep"]
+                native("set-hook", "-gu", "after-set-option")
+                rm(gate)
+            end
+        end
+
         @testset "a signal is sent or named as not sent" begin
             # The client gives tmux a check that is empty, which is what tmux
             # makes of one it cuts off, or a job whose signal is refused.
@@ -341,6 +379,52 @@ end
                 argv = ["sh", "-c", "echo start >> \"\$1\"; exit 7", "sh", file]
                 @test run_program(scripted, argv; timeout=30).exitcode == 7
                 @test readlines(file) == ["start"]
+            end
+            # tmux can cut off what it records on the pane as well. The start
+            # fails then, and the program it started is still ended.
+            cut = raw"""
+                case "$*" in *respawn-pane*)
+                    for argument; do
+                        shift
+                        case "$argument" in
+                        '#{pane_pid} #{'*) argument='#{pane_pid} ' ;;
+                        esac
+                        set -- "$@" "$argument"
+                    done
+                    "$real" "$@"
+                    code=$?
+                    until [ -e "$0.pid" ]; do sleep 0.1; done
+                    exit "$code" ;;
+                esac
+                """
+            scripted_program(server, cut) do scripted, script
+                file = script * ".pid"
+                failure = program_failure() do
+                    start_program(scripted, detached_argv(file, "HUP"); timeout=30)
+                end
+                @test failure isa CommandError && failure.command == "start_program"
+                @test !still_runs(file)
+                @test panes_now() == entry && sessions_now() == ["keep"]
+            end
+        end
+
+        @testset "a pane whose ID was never learned is found again" begin
+            # The first listing is cut off in each of its rows.
+            cut = raw"""
+                case "$*" in *list-panes*)
+                    if [ ! -e "$0.listed" ]; then
+                        touch "$0.listed"
+                        "$real" "$@" | sed 's/|$//'
+                        exit 0
+                    fi ;;
+                esac
+                """
+            scripted_program(server, cut) do scripted, script
+                lost = LibTmux._program_placeholder("libtmux-program-cut")
+                native("new-window", "-d", "-t", "keep:", lost...)
+                @test length(panes_now()) == 2
+                LibTmux._program_abandon(scripted, "libtmux-program-cut")
+                @test ispath(script * ".listed") && panes_now() == entry
             end
         end
 
@@ -581,6 +665,56 @@ end
             @test_throws ArgumentError run_program(server, ["true"]; max_bytes=true)
             @test_throws ArgumentError run_program(server, ["true"]; interval=0)
             @test panes_now() == entry && sessions_now() == ["keep"]
+        end
+
+        @testset "a command that is too long is refused before any pane" begin
+            scripted_program(server, "touch \"\$0.calls\"") do scripted, script
+                for length in (14 * 1024, 14 * 1024 - 300)
+                    argv = ["sleep", "x"^length]
+                    @test_throws ArgumentError start_program(scripted, argv)
+                end
+                @test !ispath(script * ".calls")
+            end
+        end
+
+        @testset "a target session does not extend the deadline" begin
+            # The first command takes half of the deadline, and the creation does
+            # not return. The error holds what was left for the command it ended.
+            slow = raw"""
+                [ -e "$0.first" ] || { touch "$0.first"; sleep 2; }
+                case "$*" in *new-window*) exec sleep 60 ;; esac
+                """
+            scripted_program(server, slow) do scripted, script
+                failure = program_failure() do
+                    start_program(scripted, ["sleep", "300"]; session=keep, timeout=4)
+                end
+                @test failure isa DeadlineExceeded && failure.timeout <= 2
+                @test panes_now() == entry
+            end
+        end
+
+        @testset "an older daemon that takes the socket is refused" begin
+            # The release is read for the call, and again when the creation does
+            # not find the daemon it expects. The client answers that second read
+            # as a daemon below the release would.
+            older = raw"""
+                case "$*" in *'run-shell -C libtmux-version-'*)
+                    if [ -e "$0.read" ] && [ ! -e "$0.older" ]; then
+                        touch "$0.older"
+                        for marker; do :; done
+                        printf 'unknown command: %s3.6b\n' "${marker%\#\{version\}}" >&2
+                        exit 1
+                    fi
+                    touch "$0.read" ;;
+                esac
+                """
+            scripted_program(server, older) do scripted, script
+                LibTmux._remember_release!(scripted, "9.9")
+                failure = program_failure(() -> start_program(scripted, ["true"]))
+                @test ispath(script * ".older")
+                @test failure isa UnsupportedCapability
+                @test panes_now() == entry && sessions_now() == ["keep"]
+            end
         end
 
         @testset "a start that fails leaves no pane behind" begin

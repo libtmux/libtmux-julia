@@ -43,8 +43,12 @@ function _operation_context(server; timeout::Real=5.0, cancel=nothing, strict::B
     (; server, budget, started=time_ns(), cancel, checked=Ref{Any}(nothing))
 end
 
-function _target_context(server::Server, ref::EntityRef; kwargs...)
-    context = _operation_context(server; kwargs...)
+_target_context(server::Server, ref::EntityRef; kwargs...) =
+    _require_target(_operation_context(server; kwargs...), ref)
+
+# Return `context` once the server it reaches is the one `ref` belongs to.
+function _require_target(context, ref::EntityRef)
+    server = context.server
     if server.socket_path !== nothing && server.socket_path != ref.server.socket_path
         throw(CrossServerReference(string(ref.id)))
     end
