@@ -4,9 +4,14 @@
 # replaces the placeholder with the program.
 
 # The placeholder needs only the shell the package already relies on. It waits
-# on the pane's terminal and prints nothing. `name` is an argument it ignores,
+# on the pane's terminal and prints nothing. `mark` is an argument it ignores,
 # by which a start that never learned the pane's ID finds the pane again.
-_program_placeholder(name) = ["/bin/sh", "-c", "read -r hold", name]
+_program_placeholder(mark) = ["/bin/sh", "-c", "read -r hold", mark]
+# True in tmux for a pane that was started with exactly that command, in which tmux
+# quotes the third word. A user's hook can open a pane whose command repeats the
+# session's name or this command, and that pane is the user's.
+_program_waiting(mark) = "#{m:/bin/sh -c ?read -r hold? $mark,#{pane_start_command}}"
+_program_random() = "libtmux-program-" * first(replace(string(uuid4()), "-" => ""), 16)
 # The pane keeps the process and the command it was started with in an option of
 # its own, set right after the start, when tmux still names the process. tmux
 # compares the command, so the command itself is never read back.
@@ -500,25 +505,25 @@ function _require_program_release(release)
     _require_release(release, PROGRAM_MINIMUM_TMUX, :start_program, "an owned program")
 end
 
-# Replace the placeholder called `name` with the program and record the program on
-# the pane, in one command line: the pane is retained before the program can exit,
+# Replace the placeholder with the mark `mark` by the program and record the program
+# on the pane, in one command line: the pane is retained before the program can exit,
 # tmux draws no "Pane is dead" line into the program's output, and no hook runs
 # from the check of the placeholder to the record, which names the process before
 # tmux can collect it or anything can replace it. tmux drops the rest of the line
 # when `if-shell` picks a command that it does not know, and prints that command.
 const _PROGRAM_TAKEN = "'something else respawned the new pane'"
-_program_launch_args(id, name, launch) = vcat(
+_program_launch_args(id, mark, launch) = vcat(
     ["set-option", "-p", "-t", id, "remain-on-exit", "on", ";"],
     ["set-option", "-p", "-t", id, "remain-on-exit-format", "", ";"],
-    ["if-shell", "-F", "-t", id, _program_named(name), "", _PROGRAM_TAKEN, ";"],
+    ["if-shell", "-F", "-t", id, _program_waiting(mark), "", _PROGRAM_TAKEN, ";"],
     ["respawn-pane", "-k", "-t", id],
     launch,
     [";", "set-option", "-p", "-F", "-t", id, _PROGRAM_OPTION, _PROGRAM_RECORD],
 )
 
 # Start the program in `pane` and return its process ID.
-function _program_launch(context, pane::PaneRef, name, launch)
-    args = _program_launch_args(string(pane.id), name, launch)
+function _program_launch(context, pane::PaneRef, mark, launch)
+    args = _program_launch_args(string(pane.id), mark, launch)
     result, fields = _program_command(context, pane, args)
     while fields === :cut
         # The program has started: only the report is asked for again.
@@ -536,18 +541,16 @@ function _program_recorded(fields)
     pid === nothing || pid <= 1 ? nothing : pid
 end
 
-_program_named(name) = "#{m:*" * name * "*,#{pane_start_command}}"
-
-# Remove the pane whose placeholder is called `name`, if tmux made one. The
+# Remove the pane whose placeholder has the mark `mark`, if tmux made one. The
 # caller has no ID for it: the creation was cut short, or its reply could not be
-# read. tmux checks the name again in the command that removes the pane, and the
-# list is read until no pane has the name.
-function _program_abandon(server::Server, name)
+# read. tmux checks the command again when it removes the pane, and the list is read
+# until no pane has it.
+function _program_abandon(server::Server, mark)
     context = _operation_context(server)
-    named = _program_named(name)
+    waiting = _program_waiting(mark)
     while true
         marker = _screen_marker()
-        row = marker * named * "#{pane_id}#{l:|}"
+        row = marker * waiting * "#{pane_id}#{l:|}"
         listed = _operation_command(context, "list-panes", "-a", "-F", row; check=false)
         lines = split(decode_text(listed.stdout; invalid=:replace), '\n')
         rows = [chopprefix(line, marker) for line in lines if startswith(line, marker)]
@@ -559,7 +562,7 @@ function _program_abandon(server::Server, name)
         isempty(found) && all(endswith("|"), rows) && return nothing
         for row in filter(endswith("|"), found)
             id = String(row[2:(end-1)])
-            removal = ["if-shell", "-F", "-t", id, named, "kill-pane -t " * id]
+            removal = ["if-shell", "-F", "-t", id, waiting, "kill-pane -t " * id]
             _operation_command(context, removal...; check=false)
         end
     end
@@ -572,11 +575,11 @@ _program_unlinked(result::CommandResult, id) =
 
 # End and remove what a start that failed left in the pane of `program`. The
 # client may have been cut off before it could report the process, so the pane is
-# asked. A pane that still holds the placeholder called `name` goes at once, and so
-# does one in which tmux could start nothing; the rest of an unfinished command
-# line then finds no pane to start the program in. What something else has started
-# in the pane by now stays.
-function _program_undo(program::Program, name)
+# asked. A pane that still holds the placeholder goes at once, and so does one in
+# which tmux could start nothing; the rest of an unfinished command line then finds
+# no pane to start the program in. What something else has started in the pane by now
+# stays.
+function _program_undo(program::Program, mark)
     pane = getfield(program, :_pane)
     context = _operation_context(getfield(program, :_server))
     id = string(pane.id)
@@ -585,7 +588,7 @@ function _program_undo(program::Program, name)
     # After a fork that failed, tmux 3.7 gives the process ID -1 and 3.8 none.
     empty = "#{pane_dead_status}#{pane_dead_signal}#{s/-1//:pane_pid}$record"
     here = "#{==:#{pane_id}/#{pid}:#{start_time},$id/$(pane.server.generation)}"
-    unused = "#{&&:$here,#{||:$(_program_named(name)),#{==:$empty,}}}"
+    unused = "#{&&:$here,#{||:$(_program_waiting(mark)),#{==:$empty,}}}"
     # tmux can cut the record off after the process ID, and then it is completed.
     cut = "#{&&:$here,#{m/r:^[0-9]+ *\$,$record}}"
     whole = "#{s/ .*//:$_PROGRAM_OPTION} #{pane_start_command}"
@@ -657,15 +660,16 @@ function start_program(
     command isa AbstractVector{<:AbstractString} ||
         throw(ArgumentError("command must be an argv vector"))
     launch = _creation_args(command, nothing, start_directory, environment)
-    name = "libtmux-program-" * first(replace(string(uuid4()), "-" => ""), 16)
+    # A user's hook can copy the session's name, so the mark is another one.
+    name, mark = _program_random(), _program_random()
     # A pane ID has at most ten digits.
     longest = "%" * "9"^10
     report = _program_report(longest, _screen_marker())
     _check_command_length(
         server,
-        vcat(_program_launch_args(longest, name, launch), [";"], report),
+        vcat(_program_launch_args(longest, mark, launch), [";"], report),
     )
-    placeholder = _creation_args(_program_placeholder(name), nothing, nothing)
+    placeholder = _creation_args(_program_placeholder(mark), nothing, nothing)
     template = _format_template(["pid", "start_time", "socket_path", "pane_id"])
     context = _operation_context(server; kwargs...)
     _require_program_release(_checked_release(context))
@@ -683,12 +687,12 @@ function start_program(
         created = _operation_command(context, args..., placeholder...; _version_guard)
         pane = _creation_reference(PaneRef, created; expected)
         program = Program(server, pane, 0, ReentrantLock(), false)
-        setfield!(program, :_pid, _program_launch(context, pane, name, launch))
+        setfield!(program, :_pid, _program_launch(context, pane, mark, launch))
         return program
     catch error
         try
-            program === nothing ? _program_abandon(server, name) :
-            _program_undo(program, name)
+            program === nothing ? _program_abandon(server, mark) :
+            _program_undo(program, mark)
         catch cleanup
             throw(CompositeException([error, cleanup]))
         end

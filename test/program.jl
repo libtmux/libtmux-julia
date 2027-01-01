@@ -844,6 +844,54 @@ exec $(repr(server.tmux)) "\$@"
             end
         end
 
+        @testset "a hook's own pane is not taken for the placeholder" begin
+            # The hook opens a pane whose command repeats the name of the new
+            # session or its start command. Then it prints, which spoils the
+            # reply, or it goes on in silence until the caller has given up.
+            mktempdir(; prefix="ltj-program-") do directory
+                hook, gate = joinpath(directory, "hook"), joinpath(directory, "gate")
+                opened = joinpath(directory, "opened")
+                write(
+                    hook,
+                    """#!/bin/sh
+$(repr(server.tmux)) -S $(repr(server.socket_path)) new-window -d -P \\
+    -F '#{pane_id} #{pane_pid}' -t =keep: "echo watching \$1; sleep 60" > $opened.new
+mv $opened.new $opened
+[ -e $gate ] || echo opened
+for i in \$(seq 300); do [ -e $gate ] || exit 0; sleep 0.1; done
+""",
+                )
+                chmod(hook, 0o700)
+                for copied in ("session_name", "pane_start_command"), slow in (false, true)
+                    slow && touch(gate)
+                    opens = "run-shell '$hook #{q:$copied}'"
+                    native("set-hook", "-g", "after-new-session", opens)
+                    token = CancellationToken()
+                    start = @async program_failure() do
+                        start_program(server, ["sleep", "300"]; timeout=60, cancel=token)
+                    end
+                    @test timedwait(() -> ispath(opened), 30) === :ok
+                    slow && cancel!(token)
+                    @test fetch(start) isa (slow ? RequestCancelled : CreationResponseError)
+                    # The user's pane lives, and the new session is gone.
+                    theirs = readchomp(opened)
+                    id = String(first(split(theirs)))
+                    format = "#{pane_id} #{pane_pid}"
+                    @test theirs in native("list-panes", "-a", "-F", format)
+                    @test panes_now() == [entry; id] && sessions_now() == ["keep"]
+                    command = "#{pane_start_command}"
+                    shown = native("display-message", "-p", "-t", "$id", command)
+                    @test occursin("watching", join(shown)) &&
+                          occursin("libtmux-program-", join(shown))
+                    native("set-hook", "-gu", "after-new-session")
+                    rm(gate; force=true)
+                    rm(opened)
+                    native("kill-pane", "-t", id)
+                end
+            end
+            @test panes_now() == entry && sessions_now() == ["keep"]
+        end
+
         @testset "a program that tmux cannot fork leaves no pane behind" begin
             # The server may have no more processes while it starts the program.
             # That limit does not hold for root, and not every system has the tool.
