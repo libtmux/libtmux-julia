@@ -476,11 +476,14 @@ end
                 rm(hold)
                 @test timedwait(() -> ispath(ended), 30) === :ok
             end
-            # tmux closes the terminal once nothing is left to read, which
-            # descendants that keep writing prevent.
-            busy = ["sh", "-c", "trap '' HUP; yes & yes & yes & sleep 0.5; exit 3"]
-            with_program(server, busy) do program
-                @test fetch(program; timeout=30).exitcode == 3
+            # tmux closes the terminal once nothing is left to read, which a
+            # descendant that writes without a pause prevents. This one ends
+            # after eight seconds, and the exit is known long before.
+            flood = "(yes noise & sleep 8; kill -KILL \$!) & sleep 0.3; exit 3"
+            with_program(server, ["sh", "-c", "trap '' HUP; $flood"]) do program
+                @test wait(program; timeout=5) === nothing
+                result = fetch(program; timeout=5)
+                @test result.exitcode == 3 && occursin("noise", result.output)
                 # The process has been collected, so there is nothing to signal.
                 @test kill(program) === nothing
             end

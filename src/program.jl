@@ -122,9 +122,10 @@ program, a user's `after-capture-pane` hook that prints or fails, and on tmux 3.
 itself another client that emptied the pane with `respawn-pane -k -E` while the
 program ran.
 
-The end of the output can be missing when the program exits right after
-writing, because tmux can close the pane's terminal before it has read all the
-program wrote. This was seen on tmux 3.7, 3.7c and 3.8.
+So no result says that `output` is complete. Its end can be missing when the
+program exits right after writing, because tmux can close the pane's terminal
+before it has read all the program wrote, which was seen on tmux 3.7, 3.7c and
+3.8, and when a descendant still writes, because the result does not wait for it.
 The exit status and the signal are exact. Output that must be complete belongs
 to a program that stays until the output is on its screen, as the example of
 [`with_program`](@ref) does.
