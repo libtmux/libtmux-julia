@@ -291,9 +291,9 @@ end
 # Run `args`, then have tmux report on `pane` in a marker line. That line is the
 # receipt for the commands before it: a user's hook that fails changes the exit
 # status of the command line, and not what was done.
-function _program_command(context, pane, args...; marker=_screen_marker(), kwargs...)
+function _program_command(context, pane, args; marker=_screen_marker(), kwargs...)
     report = _program_report(string(pane.id), marker)
-    line = isempty(args) ? report : [args...; ";"; report]
+    line = isempty(args) ? report : vcat(args, [";"], report)
     result = _operation_command(context, line...; check=false, kwargs...)
     result, _program_fields(result, marker)
 end
@@ -367,7 +367,7 @@ function _program_read(program::Program, context; rows::Int=0)
     max_output_bytes = _PROGRAM_READ_LIMIT
     while true
         result, fields = _program_reading(context) do
-            _program_command(context, pane, capture...; max_output_bytes)
+            _program_command(context, pane, capture; max_output_bytes)
         end
         read = _program_parse(result, fields, pane, started)
         read === nothing || return read
@@ -385,7 +385,7 @@ function _program_signal(program::Program, context, signum)
         marker = _screen_marker()
         job = "run-shell '$(_program_job(pane, started, signum, marker))'"
         args = ["if-shell", "-F", "-t", id, held, job]
-        result, fields = _program_command(context, pane, args...; marker)
+        result, fields = _program_command(context, pane, args; marker)
         said = split(decode_text(result.stdout; invalid=:replace), '\n')
         marker * "sent" in said && return (:sent, result)
         read = _program_parse(result, fields, pane, started, "kill")
@@ -495,20 +495,21 @@ end
 # no "Pane is dead" line into the program's output, and no hook runs between the
 # start and the record, which names the process before tmux can collect it or
 # anything can replace it.
-_program_launch_args(id, launch) = [
-    ["set-option", "-p", "-t", id, "remain-on-exit", "on", ";"]
-    ["set-option", "-p", "-t", id, "remain-on-exit-format", "", ";"]
-    ["respawn-pane", "-k", "-t", id, launch..., ";"]
-    ["set-option", "-p", "-F", "-t", id, _PROGRAM_OPTION, _PROGRAM_RECORD]
-]
+_program_launch_args(id, launch) = vcat(
+    ["set-option", "-p", "-t", id, "remain-on-exit", "on", ";"],
+    ["set-option", "-p", "-t", id, "remain-on-exit-format", "", ";"],
+    ["respawn-pane", "-k", "-t", id],
+    launch,
+    [";", "set-option", "-p", "-F", "-t", id, _PROGRAM_OPTION, _PROGRAM_RECORD],
+)
 
 # Start the program in `pane` and return its process ID.
 function _program_launch(context, pane::PaneRef, launch)
     args = _program_launch_args(string(pane.id), launch)
-    result, fields = _program_command(context, pane, args...)
+    result, fields = _program_command(context, pane, args)
     while fields === :cut
         # The program has started: only the report is asked for again.
-        result, fields = _program_command(context, pane)
+        result, fields = _program_command(context, pane, String[])
     end
     pid = _program_recorded(fields)
     pid === nothing && throw(CommandError(result, "start_program"))
@@ -560,16 +561,16 @@ function _program_undo(program::Program, name)
     context = _operation_context(getfield(program, :_server))
     id = string(pane.id)
     target = ["if-shell", "-F", "-t", id]
-    waiting = [target; _program_named(name); "kill-pane -t $id"]
+    waiting = vcat(target, [_program_named(name), "kill-pane -t $id", ";"])
     # tmux can cut the record off too, and then it is completed. A whole one is
     # left alone, because a user's hook can hold up every `set-option`.
     recorded = "#{s/ .*//:$_PROGRAM_OPTION}"
     whole = "#{?pane_pid,#{pane_pid},$recorded} #{pane_start_command}"
     completion = "set-option -p -F -t $id $_PROGRAM_OPTION '$whole'"
-    args = [waiting; ";"; target; "#{!=:#{$_PROGRAM_OPTION},$whole}"; completion]
+    args = vcat(waiting, target, ["#{!=:#{$_PROGRAM_OPTION},$whole}", completion])
     fields = :cut
     while fields === :cut
-        _, fields = _program_command(context, pane, args...)
+        _, fields = _program_command(context, pane, args)
     end
     pid = _program_recorded(fields)
     try
@@ -629,7 +630,10 @@ function start_program(
     # A pane ID has at most ten digits.
     longest = "%" * "9"^10
     report = _program_report(longest, _screen_marker())
-    _check_command_length(server, [_program_launch_args(longest, launch); ";"; report])
+    _check_command_length(
+        server,
+        vcat(_program_launch_args(longest, launch), [";"], report),
+    )
     name = "libtmux-program-" * first(replace(string(uuid4()), "-" => ""), 16)
     placeholder = _creation_args(_program_placeholder(name), nothing, nothing)
     template = _format_template(["pid", "start_time", "socket_path", "pane_id"])
@@ -779,7 +783,7 @@ function _program_remove(program::Program, context)
     own = "#{==:#{pane_id}/#{pid}:#{start_time},$id/$(pane.server.generation)}"
     while true
         args = ["if-shell", "-F", "-t", id, own, "kill-pane -t $id"]
-        result, fields = _program_command(context, pane, args...)
+        result, fields = _program_command(context, pane, args)
         try
             _program_parse(result, fields, pane, started, "close")
         catch error
