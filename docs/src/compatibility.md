@@ -98,11 +98,27 @@ exit too
 tmux 3.8 names none once the pane's terminal is closed
 ([3.8 `format.c`](https://github.com/tmux/tmux/blob/3.8/format.c#L2579-L2585)).
 There `fetch` cannot tell the program from a second run of the same command
-that has already exited. `kill` still reaches a program that closed its terminal
-and runs on: tmux sets `pane_dead` only with the status it collected
-([3.8 `format.c`](https://github.com/tmux/tmux/blob/3.8/format.c#L2255-L2300),
-[3.8 `server.c`](https://github.com/tmux/tmux/blob/3.8/server.c#L489-L514)), and
-until then the recorded process ID cannot pass to another process.
+that has already exited.
+
+`kill` still reaches a program that closed its terminal and runs on, through a
+shell job on the server's host. tmux drops the collected status when a pane is
+respawned or emptied
+([3.8 `spawn.c`](https://github.com/tmux/tmux/blob/3.8/spawn.c#L349)), so a pane
+without a status does not prove that the program runs, and the process ID can
+belong to somebody else by then. The job therefore signals the ID only while
+that process is a child of the tmux server, as a program is until tmux has
+collected it. It asks `ps`, or `/proc` on a Linux whose `ps` takes no `-p`.
+
+From 3.8a an emptied pane has no terminal name either
+([3.8b `spawn.c`](https://github.com/tmux/tmux/blob/3.8b/spawn.c#L459-L466)),
+and tmux reports no end for a program that was still running in it. The calls
+of a `Program` then raise [`ProgramLost`](@ref).
+
+From 3.7 tmux stops a format after 100 ms and prints what it has by then
+([3.7 `format.c`](https://github.com/tmux/tmux/blob/3.7/format.c#L4193-L4206)),
+as on a machine that is starved. The calls of a `Program` tell a report that was
+cut off from a whole one and ask again within their deadline. A start whose
+first reply is cut off fails and leaves no pane.
 
 The raw command paths meet the same requirements as the typed operations: a
 command line given to `run_command`, `run_batch` or `run_group` is resolved the
