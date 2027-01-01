@@ -117,8 +117,9 @@ of a `Program` then raise [`ProgramLost`](@ref).
 From 3.7 tmux stops a format after 100 ms and prints what it has by then
 ([3.7 `format.c`](https://github.com/tmux/tmux/blob/3.7/format.c#L4193-L4206)),
 as on a machine that is starved. The calls of a `Program` tell a report that was
-cut off from a whole one and ask again within their deadline. A start whose
-first reply is cut off fails and leaves no pane.
+cut off from a whole one and ask again within their deadline. A start fails and
+leaves no pane when tmux cuts off the reply that names the pane, or the process
+ID and command that the start records on it.
 
 The raw command paths meet the same requirements as the typed operations: a
 command line given to `run_command`, `run_batch` or `run_group` is resolved the
