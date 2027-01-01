@@ -37,6 +37,31 @@ function program_failure(f)
     end
 end
 
+# Call `f` with a server whose client runs the shell code `before` ahead of tmux,
+# and with the path of that client, which the code knows as `$0`.
+function scripted_program(f, server, before)
+    mktempdir(; prefix="ltj-program-") do directory
+        script = joinpath(directory, "tmux")
+        text = "#!/bin/sh\nreal=$(repr(server.tmux))\n$before\nexec \"\$real\" \"\$@\"\n"
+        write(script, text)
+        chmod(script, 0o700)
+        f(Server(socket_path=server.socket_path, tmux=script), script)
+    end
+end
+
+# A program that ignores `signals`, writes its process ID to `file` and closes
+# its terminal. It ends by itself once the directory of `file` is gone.
+function detached_argv(file, signals)
+    script =
+        "trap '' $signals; echo \$\$ > \"\$1.new\"; exec <&- >&- 2>&-; " *
+        "mv \"\$1.new\" \"\$1\"; while [ -d \"\$2\" ]; do sleep 0.1; done"
+    ["sh", "-c", script, "sh", file, dirname(file)]
+end
+function still_runs(file)
+    pid = parse(Int, readchomp(file))
+    ccall(:uv_kill, Cint, (Cint, Cint), pid, 0) == 0
+end
+
 @testset "tmux's pane status is read on every platform" begin
     status = LibTmux._program_status
     @test status("0", "", "") === nothing
@@ -60,35 +85,56 @@ end
         1,
         0,
     )
-    parse_answer(line) = LibTmux._program_parse(answer(line), "M", pane, 41)
+    function parse_answer(line)
+        result = answer(line)
+        fields = LibTmux._program_fields(result, "M")
+        LibTmux._program_parse(result, fields, pane, 41)
+    end
     # tmux 3.8 reports no process for a dead pane; earlier releases keep it.
-    @test parse_answer("M%1-1-7---10-20-0-1|").status == (7, nothing)
-    @test parse_answer("M%1-1--TERM-41-10-20-0-1|").status == (nothing, 15)
-    running = parse_answer("M%1-0---41-10-20-0-1|")
-    @test running.status === nothing
+    @test parse_answer("M%1/1/7///1/10/20/0/41/1|").status == (7, nothing)
+    @test parse_answer("M%1/1//TERM/41/1/10/20/0/41/1|").status == (nothing, 15)
+    running = parse_answer("M%1/0///41/1/10/20/0/41/1|")
+    @test running.status === nothing && running.named && !running.collected
     # tmux 3.8 names no process once the terminal is closed, and the program
     # can still run.
-    unnamed = parse_answer("M%1-0----10-20-0-1|")
-    @test unnamed.status === nothing
+    unnamed = parse_answer("M%1/0////1/10/20/0/41/1|")
+    @test unnamed.status === nothing && !unnamed.named && !unnamed.collected
+    # The status is collected and the terminal is still open.
+    @test parse_answer("M%1/0/7//41/1/10/20/0/41/1|").collected
     # Another process in the pane, running or exited, is not the program.
-    # Without a named process the command still tells it apart.
-    for line in ("M%1-0---42-10-20-0-1|", "M%1-1-7--42-10-20-0-1|", "M%1-1-7---10-20-0-0|")
+    # Without a named process the command still tells it apart, and a respawn
+    # that failed has the process ID -1 on tmux 3.7. From 3.8a an emptied pane
+    # has no terminal name.
+    for line in (
+        "M%1/0///42/1/10/20/0/41/1|",
+        "M%1/1/7//42/1/10/20/0/41/1|",
+        "M%1/1/7///1/10/20/0/41/0|",
+        "M%1/1/7///1/10/20/0/42/1|",
+        "M%1/0///-1/1/10/20/0/41/1|",
+        "M%1/0////0/10/20/0/41/1|",
+    )
         failure = program_failure(() -> parse_answer(line))
         @test failure isa ProgramLost && failure.reason === :replaced
     end
-    @test_throws StaleReference parse_answer("M%1-1-7---10-21-0-1|")
+    @test_throws StaleReference parse_answer("M%1/1/7///1/10/21/0/41/1|")
     # The pane is gone: tmux answers with empty fields, or for another pane
     # when a client is attached.
-    for line in ("M-----10-20--1|", "M%2-1-7---10-20-0-1|")
+    for line in ("M/////0/10/20///0|", "M%2/1/7///1/10/20/0/41/1|")
         failure = program_failure(() -> parse_answer(line))
         @test failure isa ProgramLost && failure.reason === :pane_gone
         failure isa ProgramLost && @test failure.pane == "%1"
     end
-    # A field is unreadable, or the answer is another read's.
-    @test_throws CommandError parse_answer("M%1-1--NOSUCH--10-20-0-1|")
-    @test_throws CommandError parse_answer("M%1-1-7---10-20--1|")
-    @test_throws CommandError parse_answer("M%1-1---41-10-20-0-1|")
-    @test_throws CommandError parse_answer("N%1-1-7---10-20-0-1|")
+    # tmux stopped writing the line: no answer, wherever it stopped.
+    whole = "M%1/1/7///1/10/20/0/41/1|"
+    for length = 1:(ncodeunits(whole)-1)
+        @test parse_answer(whole[1:length]) === nothing
+    end
+    @test parse_answer("M%1/1/7///1/10/20/0/41/0") === nothing
+    # A field is unreadable, or the answer is another command's.
+    @test_throws CommandError parse_answer("M%1/1//NOSUCH//1/10/20/0/41/1|")
+    @test_throws CommandError parse_answer("M%1/1/7///1/10/20//41/1|")
+    @test_throws CommandError parse_answer("M%1/1///41/1/10/20/0/41/1|")
+    @test_throws CommandError parse_answer("N%1/1/7///1/10/20/0/41/1|")
 end
 
 if !program_supported
@@ -208,21 +254,8 @@ end
 
         @testset "a program that closes its terminal can be ended" begin
             mktempdir(; prefix="ltj-program-") do directory
-                # Ignores the hangup, writes its process ID and closes its
-                # descriptors. It ends by itself when the directory goes.
-                detached(name, signals) = [
-                    "sh",
-                    "-c",
-                    "trap '' $signals; echo \$\$ > \"\$1.new\"; exec <&- >&- 2>&-; " *
-                    "mv \"\$1.new\" \"\$1\"; while [ -d \"\$2\" ]; do sleep 0.1; done",
-                    "sh",
-                    joinpath(directory, name),
-                    directory,
-                ]
-                function alive(name)
-                    pid = parse(Int, readchomp(joinpath(directory, name)))
-                    ccall(:uv_kill, Cint, (Cint, Cint), pid, 0) == 0
-                end
+                detached(name, signals) = detached_argv(joinpath(directory, name), signals)
+                alive(name) = still_runs(joinpath(directory, name))
                 with_program(server, detached("killed", "HUP")) do program
                     file = joinpath(directory, "killed")
                     @test timedwait(() -> ispath(file), 30) === :ok
@@ -231,15 +264,6 @@ end
                     fields = "#{pane_dead} #{?pane_pid,1,0}"
                     holds() = only(native("display-message", "-p", "-t", id, fields))
                     @test timedwait(() -> holds() == named, 30) === :ok
-                    if named == "0 0"
-                        # With no process named, tmux signals the recorded ID.
-                        # No process has this one, so the signal is refused.
-                        pid = getfield(program, :_pid)
-                        setfield!(program, :_pid, 99999999)
-                        refused = program_failure(() -> kill(program))
-                        setfield!(program, :_pid, pid)
-                        @test refused isa CommandError && refused.command == "kill"
-                    end
                     @test alive("killed") && signals_reach(program)
                     @test kill(program) === nothing
                     @test fetch(program; timeout=30).termsignal == Base.SIGTERM
@@ -268,6 +292,75 @@ end
             end
         end
 
+        @testset "a signal is sent or named as not sent" begin
+            # The client gives tmux a check that is empty, which is what tmux
+            # makes of one it cuts off, or a job whose signal is refused.
+            edit = raw"""
+                for switch in check job; do
+                    [ -e "$0.$switch" ] || continue
+                    case "$*" in *'#{==:#{pane_id}'*) ;; *) continue ;; esac
+                    rm "$0.$switch"
+                    for argument; do
+                        shift
+                        case "$switch $argument" in
+                        'check #{==:#{pane_id}'*) argument= ;;
+                        'job run-shell '*)
+                            argument="${argument%%kill -*}false -${argument#*kill -}" ;;
+                        esac
+                        set -- "$@" "$argument"
+                    done
+                done
+                """
+            scripted_program(server, edit) do scripted, script
+                program = start_program(scripted, ["sleep", "300"]; timeout=30)
+                touch(script * ".job")
+                failure = program_failure(() -> kill(program))
+                @test !ispath(script * ".job")
+                @test failure isa CommandError && failure.command == "kill"
+                @test_throws DeadlineExceeded wait(program; timeout=0.5)
+                # A check that was cut off sends nothing, and is made again.
+                touch(script * ".check")
+                @test kill(program) === nothing && !ispath(script * ".check")
+                @test fetch(program; timeout=30).termsignal == Base.SIGTERM
+                @test close(program) === nothing
+                @test panes_now() == entry && sessions_now() == ["keep"]
+            end
+        end
+
+        @testset "a start whose report is cut off does not start twice" begin
+            cut = raw"""
+                case "$*" in *respawn-pane*)
+                    "$real" "$@" 2> "$0.stderr"
+                    code=$?
+                    sed 's/|$//' "$0.stderr" >&2
+                    exit "$code" ;;
+                esac
+                """
+            scripted_program(server, cut) do scripted, script
+                file = script * ".starts"
+                argv = ["sh", "-c", "echo start >> \"\$1\"; exit 7", "sh", file]
+                @test run_program(scripted, argv; timeout=30).exitcode == 7
+                @test readlines(file) == ["start"]
+            end
+        end
+
+        @testset "the signal does not need ps" begin
+            # The process status file is the fallback, where there is one.
+            if ispath("/proc/self/status")
+                mktempdir(; prefix="ltj-program-") do directory
+                    symlink(Sys.which("sed"), joinpath(directory, "sed"))
+                    path = only(native("show-environment", "-g", "PATH"))
+                    with_program(server, ["sleep", "300"]) do program
+                        native("set-environment", "-g", "PATH", directory)
+                        sent = program_failure(() -> kill(program))
+                        native("set-environment", "-g", split(path, '='; limit=2)...)
+                        @test sent === nothing
+                        @test fetch(program; timeout=30).termsignal == Base.SIGTERM
+                    end
+                end
+            end
+        end
+
         @testset "a descendant that holds the terminal does not delay the exit" begin
             mktempdir(; prefix="ltj-program-") do directory
                 hold, ended = joinpath(directory, "hold"), joinpath(directory, "ended")
@@ -293,14 +386,19 @@ end
             @test run_program(server, absent; timeout=30).exitcode == 1
         end
 
-        @testset "a hook that prints does not hide the process" begin
-            native("set-hook", "-g", "after-set-option", "display-message -p noise")
-            try
-                @test run_program(server, ["sh", "-c", "exit 7"]; timeout=30).exitcode == 7
-            finally
-                native("set-hook", "-gu", "after-set-option")
+        @testset "a hook that prints or fails changes no result" begin
+            hooks = ("after-set-option", "after-capture-pane")
+            for hook in hooks, action in ("run-shell 'exit 1'", "display-message -p noise")
+                # What a hook on the capture prints is part of the capture.
+                max_bytes = hook == "after-capture-pane" ? 0 : 65536
+                native("set-hook", "-g", hook, action)
+                result = program_failure() do
+                    run_program(server, ["sh", "-c", "exit 7"]; max_bytes, timeout=30)
+                end
+                native("set-hook", "-gu", hook)
+                @test result isa ProgramResult && result.exitcode == 7
+                @test panes_now() == entry && sessions_now() == ["keep"]
             end
-            @test panes_now() == entry && sessions_now() == ["keep"]
         end
 
         @testset "each argument reaches the program unchanged" begin
@@ -521,6 +619,7 @@ exec $(repr(server.tmux)) "\$@"
                     for (action, expected) in (
                         "display-message -p noise" => CreationResponseError,
                         "kill-pane -t %9999" => CommandError,
+                        "run-shell 'exit 1'" => CommandError,
                     )
                         native("set-hook", "-g", hook, action)
                         failure = program_failure() do
@@ -528,6 +627,10 @@ exec $(repr(server.tmux)) "\$@"
                         end
                         native("set-hook", "-gu", hook)
                         @test failure isa expected
+                        # The message names the hook that failed.
+                        reason = "'exit 1' returned 1"
+                        occursin("exit 1", action) &&
+                            @test occursin(reason, sprint(showerror, failure))
                         @test panes_left()
                     end
 
@@ -593,6 +696,10 @@ exec $(repr(server.tmux)) "\$@"
                 # Every operation with a target checks it with display-message.
                 sent = readlines(calls)
                 names = Set(sent[i+1] for i in findall(==(";"), sent))
+                # tmux runs the last argument of an `if-shell` itself.
+                for i in findall(==("if-shell"), sent)
+                    sent[i+2] == "-t" && push!(names, first(split(sent[i+5])))
+                end
                 listed = LibTmux._capability("program-owned").commands
                 @test setdiff(names, ["display-message"]) ==
                       Set(command.command for command in listed)
@@ -657,6 +764,63 @@ exec $(repr(server.tmux)) "\$@"
                 @test timedwait(exited, 30) === :ok
                 failure = program_failure(() -> fetch(program; timeout=3))
                 @test failure isa ProgramLost && failure.reason === :replaced
+            end
+            # A replacement that closed its terminal and runs on: tmux 3.8 names
+            # no process for it, and the command is the only difference. The
+            # program outlives the respawn here, and gets no signal either.
+            mktempdir(; prefix="ltj-program-") do directory
+                file, other = joinpath(directory, "program"), joinpath(directory, "other")
+                stubborn = ["sh", "-c", "trap '' HUP; " * detached_argv("", "HUP")[3]]
+                with_program(server, [stubborn; "sh"; file; directory]) do program
+                    @test timedwait(() -> ispath(file), 30) === :ok
+                    id = string(program.pane.id)
+                    native("respawn-pane", "-k", "-t", id, detached_argv(other, "HUP")...)
+                    @test timedwait(() -> ispath(other), 30) === :ok
+                    for call in (() -> fetch(program; timeout=3), () -> kill(program))
+                        failure = program_failure(call)
+                        @test failure isa ProgramLost && failure.reason === :replaced
+                    end
+                    @test !signals_reach(program)
+                    sleep(0.5)
+                    @test still_runs(file) && still_runs(other)
+                end
+            end
+            # A pane that was emptied after the exit: tmux 3.8 shows it like a
+            # program that closed its terminal, and nothing of the exit.
+            if LibTmux._version_at_least(release, "3.8")
+                with_program(server, ["sh", "-c", "exit 7"]) do program
+                    wait(program; timeout=30)
+                    id = string(program.pane.id)
+                    native("respawn-pane", "-k", "-E", "-t", id)
+                    for call in (() -> fetch(program; timeout=60), () -> kill(program))
+                        failure = program_failure(call)
+                        @test failure isa ProgramLost && failure.reason === :replaced
+                    end
+                    # Its process ID can belong to somebody else by now.
+                    bystander = run(`sleep 300`; wait=false)
+                    pid = getpid(bystander)
+                    record = "$pid #{pane_start_command}"
+                    native("set-option", "-p", "-F", "-t", id, "@libtmux-program", record)
+                    setfield!(program, :_pid, Int(pid))
+                    # Only tmux 3.8 itself leaves that to the signal's own check.
+                    @test signals_reach(program) == (release == "3.8")
+                    failure = program_failure(() -> kill(program, Base.SIGKILL))
+                    @test failure isa ProgramLost && failure.reason === :replaced
+                    @test timedwait(() -> process_exited(bystander), 1) === :timed_out
+                    kill(bystander, Base.SIGKILL)
+                end
+                # One that was emptied while the program ran ended the program.
+                # Only tmux 3.8 itself still reports that end.
+                with_program(server, ["sleep", "300"]) do program
+                    id = string(program.pane.id)
+                    native("respawn-pane", "-k", "-E", "-t", id)
+                    ended = program_failure(() -> fetch(program; timeout=60))
+                    if release == "3.8"
+                        @test ended isa ProgramResult && ended.termsignal == 1
+                    else
+                        @test ended isa ProgramLost && ended.reason === :replaced
+                    end
+                end
             end
             # The same command again, already over: tmux 3.8 has nothing left
             # that tells it apart, which the ProgramLost docstring states.
