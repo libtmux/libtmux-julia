@@ -19,17 +19,18 @@ const _PROGRAM_RECORD = "#{pane_pid} #{pane_start_command}"
 const _PROGRAM_FIELDS =
     "#{q:pane_id}/#{q:pane_dead}/#{q:pane_dead_status}/#{q:pane_dead_signal}/" *
     "#{q:pane_pid}/#{?pane_tty,1,0}/#{q:pid}/#{q:start_time}/#{q:history_size}/" *
-    "#{s/ .*//:$_PROGRAM_OPTION}/" *
-    "#{==:#{$_PROGRAM_OPTION},#{s/ .*//:$_PROGRAM_OPTION} #{pane_start_command}}" *
-    "#{l:|}"
+    "#{s/ .*//:$_PROGRAM_OPTION}/"
+# The last field: 1 when the record names the command that the pane has now.
+const _PROGRAM_SAME = "#{==:#{$_PROGRAM_OPTION},#{s/ .*//:$_PROGRAM_OPTION} #{pane_start_command}}"
 
-# True in tmux while `pane` holds the process `started` and tmux has not
-# collected it. tmux 3.8 names no process once the terminal is closed, which is
-# no evidence against `started`. A pane without a terminal name was emptied
-# (tmux 3.8a and later).
-function _program_held(pane::PaneRef, started)
+# True in tmux while `pane` holds the process `started`, or what it left. tmux
+# 3.8 names no process once the terminal is closed, which is no evidence against
+# `started`. A pane without a terminal name was emptied (tmux 3.8a and later).
+# With `running`, tmux must not have collected the process either.
+function _program_held(pane::PaneRef, started; running::Bool)
+    exit = running ? "#{pane_dead_status}#{pane_dead_signal}" : ""
     now =
-        "#{pane_id}/#{pid}:#{start_time}/#{pane_dead_status}#{pane_dead_signal}/" *
+        "#{pane_id}/#{pid}:#{start_time}/$exit/" *
         "#{?pane_pid,#{pane_pid},$started}/#{?pane_tty,1,0}/#{$_PROGRAM_OPTION}"
     then = "$(string(pane.id))/$(pane.server.generation)//$started/1/$started"
     "#{==:$now,$then #{pane_start_command}}"
@@ -291,13 +292,21 @@ end
 # Run `args`, then have tmux report on `pane` in a marker line. That line is the
 # receipt for the commands before it: a user's hook that fails changes the exit
 # status of the command line, and not what was done.
-function _program_command(context, pane, args; marker=_screen_marker(), kwargs...)
-    report = _program_report(string(pane.id), marker)
+function _program_command(
+    context,
+    pane,
+    args;
+    marker=_screen_marker(),
+    state=_PROGRAM_SAME,
+    kwargs...,
+)
+    report = _program_report(string(pane.id), marker, state)
     line = isempty(args) ? report : vcat(args, [";"], report)
     result = _operation_command(context, line...; check=false, kwargs...)
     result, _program_fields(result, marker)
 end
-_program_report(id, marker) = ["run-shell", "-C", "-t", id, marker * _PROGRAM_FIELDS]
+_program_report(id, marker, state=_PROGRAM_SAME) =
+    ["run-shell", "-C", "-t", id, marker * _PROGRAM_FIELDS * state * "#{l:|}"]
 
 # Read one answer from `fields` for the program that started as process
 # `started` in `pane`. An answer that was cut off is `nothing`.
@@ -380,7 +389,7 @@ end
 # check in front of the job, and then sends nothing.
 function _program_signal(program::Program, context, signum)
     pane, started = getfield(program, :_pane), getfield(program, :_pid)
-    id, held = string(pane.id), _program_held(pane, started)
+    id, held = string(pane.id), _program_held(pane, started; running=true)
     while true
         marker = _screen_marker()
         job = "run-shell '$(_program_job(pane, started, signum, marker))'"
@@ -554,23 +563,33 @@ end
 
 # End and remove what a start that failed left in the pane of `program`. The
 # client may have been cut off before it could report the process, so the pane is
-# asked. A pane that still holds the placeholder called `name` goes at once, and
-# the rest of an unfinished command line finds no pane to start the program in.
+# asked. A pane that still holds the placeholder called `name` goes at once, and so
+# does one in which tmux could start nothing; the rest of an unfinished command
+# line then finds no pane to start the program in. What something else has started
+# in the pane by now stays.
 function _program_undo(program::Program, name)
     pane = getfield(program, :_pane)
     context = _operation_context(getfield(program, :_server))
     id = string(pane.id)
     target = ["if-shell", "-F", "-t", id]
-    waiting = vcat(target, [_program_named(name), "kill-pane -t $id", ";"])
-    # tmux can cut the record off too, and then it is completed. A whole one is
-    # left alone, because a user's hook can hold up every `set-option`.
-    recorded = "#{s/ .*//:$_PROGRAM_OPTION}"
-    whole = "#{?pane_pid,#{pane_pid},$recorded} #{pane_start_command}"
+    record = "#{$_PROGRAM_OPTION}"
+    # After a fork that failed, tmux 3.7 gives the process ID -1 and 3.8 none.
+    empty = "#{pane_dead_status}#{pane_dead_signal}#{s/-1//:pane_pid}$record"
+    here = "#{==:#{pane_id}/#{pid}:#{start_time},$id/$(pane.server.generation)}"
+    unused = "#{&&:$here,#{||:$(_program_named(name)),#{==:$empty,}}}"
+    # tmux can cut the record off after the process ID, and then it is completed.
+    cut = "#{&&:$here,#{m/r:^[0-9]+ *\$,$record}}"
+    whole = "#{s/ .*//:$_PROGRAM_OPTION} #{pane_start_command}"
     completion = "set-option -p -F -t $id $_PROGRAM_OPTION '$whole'"
-    args = vcat(waiting, target, ["#{!=:#{$_PROGRAM_OPTION},$whole}", completion])
+    args = vcat(target, [unused, "kill-pane -t $id", ";"], target, [cut, completion])
+    # A check that tmux cuts off does nothing, so the line is sent until neither
+    # holds.
+    state = "#{?$unused,unused,#{?$cut,cut,$_PROGRAM_SAME}}"
     fields = :cut
-    while fields === :cut
-        _, fields = _program_command(context, pane, args)
+    while true
+        _, fields = _program_command(context, pane, args; state)
+        fields === :cut && continue
+        fields isa AbstractVector && last(fields) in ("unused|", "cut|") || break
     end
     pid = _program_recorded(fields)
     try

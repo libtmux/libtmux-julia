@@ -185,7 +185,7 @@ end
         # What tmux answers to the check it makes before it sends a signal.
         function signals_reach(program)
             pane, pid = getfield(program, :_pane), getfield(program, :_pid)
-            check = LibTmux._program_held(pane, pid)
+            check = LibTmux._program_held(pane, pid; running=true)
             answer = "display-message -p held"
             native("if-shell", "-F", "-t", string(pane.id), check, answer) == ["held"]
         end
@@ -387,9 +387,19 @@ end
                 @test readlines(file) == ["start"]
             end
             # tmux can cut off what it records on the pane as well. The start
-            # fails then, and the program it started is still ended.
+            # fails then, and the program it started is still ended, also when the
+            # checks of that cleanup are cut off at first.
             cut = raw"""
-                case "$*" in *respawn-pane*)
+                case "$*" in *'#{m/r:'*)
+                    if [ ! -e "$0.cleanup" ]; then
+                        touch "$0.cleanup"
+                        for argument; do
+                            shift
+                            case "$argument" in '#{&&:'*) argument= ;; esac
+                            set -- "$@" "$argument"
+                        done
+                    fi ;;
+                *respawn-pane*)
                     for argument; do
                         shift
                         case "$argument" in
@@ -409,7 +419,7 @@ end
                     start_program(scripted, detached_argv(file, "HUP"); timeout=30)
                 end
                 @test failure isa CommandError && failure.command == "start_program"
-                @test !still_runs(file)
+                @test ispath(script * ".cleanup") && !still_runs(file)
                 @test panes_now() == entry && sessions_now() == ["keep"]
             end
         end
@@ -830,6 +840,39 @@ exec $(repr(server.tmux)) "\$@"
                     @test fetch(start) isa RequestCancelled
                     @test panes_left()
                     rm(script * ".stall")
+                end
+            end
+        end
+
+        @testset "a program that tmux cannot fork leaves no pane behind" begin
+            # The server may have no more processes while it starts the program.
+            # That limit does not hold for root, and not every system has the tool.
+            limits =
+                Sys.which("prlimit") !== nothing &&
+                !success(pipeline(`prlimit --nproc=1: sh -c "true & wait"`; stderr=devnull))
+            limits || @warn "the fork test needs prlimit and a user with a process limit"
+            if limits
+                tmux_server = only(native("display-message", "-p", "#{pid}"))
+                shown = `prlimit --pid $tmux_server --nproc --noheadings --raw --output=SOFT`
+                limit = readchomp(shown)
+                forkless = """
+                    case "\$*" in *respawn-pane*)
+                        prlimit --pid $tmux_server --nproc=1:
+                        "\$real" "\$@"
+                        code=\$?
+                        prlimit --pid $tmux_server --nproc=$limit:
+                        exit "\$code" ;;
+                    esac
+                    """
+                scripted_program(server, forkless) do scripted, script
+                    for session in (nothing, keep)
+                        failure = program_failure() do
+                            start_program(scripted, ["true"]; session, timeout=30)
+                        end
+                        @test failure isa CommandError
+                        @test occursin("fork failed", sprint(showerror, failure))
+                        @test panes_now() == entry && sessions_now() == ["keep"]
+                    end
                 end
             end
         end
