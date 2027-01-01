@@ -91,14 +91,15 @@ seen on tmux 3.7, 3.7c and 3.8, so that look does not always see what the
 program wrote; why is not established. The exit status and signal are exact. A
 program whose output must be complete stays until the output is on its screen.
 
-Every read of a [`Program`](@ref) compares the pane's process and command with
-the ones recorded at the start. Before 3.8 the pane names its process after the
-exit too
+Every read of a [`Program`](@ref), and the removal of its pane, compares the
+pane's process and command with the ones recorded at the start. tmux makes that
+comparison in the command that removes the pane, so a pane that something else
+respawned stays. Before 3.8 the pane names its process after the exit too
 ([3.7 `format.c`](https://github.com/tmux/tmux/blob/3.7/format.c#L2281-L2287)).
 tmux 3.8 names none once the pane's terminal is closed
 ([3.8 `format.c`](https://github.com/tmux/tmux/blob/3.8/format.c#L2579-L2585)).
-There `fetch` cannot tell the program from a second run of the same command
-that has already exited.
+There `fetch` and `close` cannot tell the program from a second run of the same
+command that has already exited.
 
 `kill` still reaches a program that closed its terminal and runs on, through a
 shell job on the server's host. tmux drops the collected status when a pane is
@@ -111,15 +112,17 @@ collected it. It asks `ps`, or `/proc` on a Linux whose `ps` takes no `-p`.
 
 From 3.8a an emptied pane has no terminal name either
 ([3.8b `spawn.c`](https://github.com/tmux/tmux/blob/3.8b/spawn.c#L459-L466)),
-and tmux reports no end for a program that was still running in it. The calls
-of a `Program` then raise [`ProgramLost`](@ref).
+and tmux reports no end for a program that was still running in it. `wait`,
+`fetch` and `kill` then raise [`ProgramLost`](@ref), and `close` leaves the pane.
+On 3.8 itself `close` removes an emptied pane.
 
 From 3.7 tmux stops a format after 100 ms and prints what it has by then
 ([3.7 `format.c`](https://github.com/tmux/tmux/blob/3.7/format.c#L4193-L4206)),
 as on a machine that is starved. The calls of a `Program` tell a report that was
 cut off from a whole one and ask again within their deadline. A start fails and
-leaves no pane when tmux cuts off the reply that names the pane, or the process
-ID and command that the start records on it.
+leaves no pane when tmux cuts off the reply that names the pane, its check that
+the pane is still the start's own, or the process ID and command that the start
+records on it.
 
 The raw command paths meet the same requirements as the typed operations: a
 command line given to `run_command`, `run_batch` or `run_group` is resolved the

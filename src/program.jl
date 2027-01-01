@@ -110,7 +110,8 @@ tail; the rows above those are not read and not counted. With `max_bytes=0`
 nothing is read, so `output` is empty and `dropped_bytes` is zero whatever the
 pane holds. Lines that left the pane's `history-limit` are gone and are not
 counted, and neither are the rows that the alternate screen hides when the
-program exits while it shows that screen. `output` is what the pane shows, so it
+program exits while it shows that screen, or the rows below the cursor that tmux
+deletes when the window gets lower. `output` is what the pane shows, so it
 also holds what something else wrote there: a descendant that outlives the
 program, a user's `after-capture-pane` hook that prints or fails, and on tmux 3.8
 itself another client that emptied the pane with `respawn-pane -k -E` while the
