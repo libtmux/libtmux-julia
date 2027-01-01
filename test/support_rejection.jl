@@ -39,6 +39,8 @@ isdefined(Main, :OwnedTmux) || include("support/owned_tmux.jl")
                 () -> run_command(server, "list-sessions"),
                 () -> snapshot(server),
                 () -> new_session(server; name="refused"),
+                () -> start_program(server, ["true"]),
+                () -> run_program(server, ["true"]),
             )
             for attempt in attempts
                 failure = refused(attempt)

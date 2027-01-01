@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+#### `run_program` runs an argv and reports how it ended
+
+`run_program(server, argv)` runs a program in a pane of its own, waits for it
+to exit and returns a `ProgramResult`: the exit status or the signal that ended
+it, and a tail of its output cut to `max_bytes`. `start_program` returns a
+`Program` handle instead, for a program that needs input or a look at its
+screen while it runs. `wait`, `fetch`, `kill` and `close` act on the handle,
+and `with_program` closes it after a block. No shell reads the argv, so each
+argument reaches the program unchanged. Closing removes the program's pane and
+nothing else. `max_bytes=0` reads the exit status alone. When the pane is gone
+or no longer holds the program, `wait`, `fetch` and `kill` raise `ProgramLost`,
+and closing leaves the pane to what something else started in it.
+The tmux server's host sends the signal of `kill`, also to a program that has
+closed its terminal, and only while the process is a child of that server. A
+`run_program` that passes its deadline or is cancelled ends the program with
+`SIGTERM`, then `SIGKILL`, before it removes the pane, and so does a
+`start_program` that fails once the program runs. When only the removal of the
+pane fails, `ProgramCleanupError` keeps the result.
+
+The three calls need tmux 3.7 or newer. An older daemon raises
+`UnsupportedCapability` before any pane exists; the rest of the library keeps
+its 3.3a floor. The status comes from the pane that tmux keeps under
+`remain-on-exit`. The end of a program's output can be missing when the program
+exits right after writing, as seen on tmux 3.7, 3.7c and 3.8; the exit status
+and signal are exact.
+`capabilities.json` lists the program run as `program-owned`, from 3.7, and the
+literal argv of the creation operations as `program-argv`, from 3.3a. (#152)
+
+#### A command of one element starts without a shell
+
+`new_session`, `new_window`, `split_window` and the respawn operations start a
+`command` of one element through `/usr/bin/env`. The `/bin/sh` they used before
+can write its own warnings into the pane, as bash does for a locale that is not
+installed. Only a name that holds `=` still goes through `/bin/sh`.
+`pane_start_command` shows the new wrapper. A `CommandError` whose command
+printed no diagnostic now names the hook that failed. (#152)
+
 #### `libtmux-mcp` requires `ModelContextProtocol` `0.7.3`
 
 `LibTmuxMCP` pins `ModelContextProtocol` to `=0.7.3` (previously `=0.7.1`). That

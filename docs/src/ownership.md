@@ -5,6 +5,7 @@
 | Private daemon | [`OwnedServer`](@ref) | `close` or [`with_server`](@ref) |
 | Borrowed endpoint | Caller | LibTmux never destroys it implicitly; [`kill_server`](@ref) with `confirm=true` ends it on request |
 | Control clients | [`ControlConnection`](@ref) | `close` or `open_control` callback |
+| Program pane, while it holds the program | [`Program`](@ref) | `close`, [`with_program`](@ref) or [`run_program`](@ref) |
 | Cancellation callback | [`CancellationSubscription`](@ref) | `close` |
 | Capture/paste spool and temporary buffer | I/O operation | Success/failure cleanup |
 | Buffer returned by `load_buffer` | Caller | Explicit `delete_buffer` |

@@ -43,8 +43,12 @@ function _operation_context(server; timeout::Real=5.0, cancel=nothing, strict::B
     (; server, budget, started=time_ns(), cancel, checked=Ref{Any}(nothing))
 end
 
-function _target_context(server::Server, ref::EntityRef; kwargs...)
-    context = _operation_context(server; kwargs...)
+_target_context(server::Server, ref::EntityRef; kwargs...) =
+    _require_target(_operation_context(server; kwargs...), ref)
+
+# Return `context` once the server it reaches is the one `ref` belongs to.
+function _require_target(context, ref::EntityRef)
+    server = context.server
     if server.socket_path !== nothing && server.socket_path != ref.server.socket_path
         throw(CrossServerReference(string(ref.id)))
     end
@@ -128,9 +132,13 @@ function _pane_command_args(command, shell_command; encoder=_literal_tmux_argume
             "command executable cannot start with '-'; use './-name' or an absolute path",
         ),
     )
-    # tmux interprets a single command argument as shell syntax. A fixed
-    # wrapper passes that executable as data while preserving zero arguments.
-    length(argv) == 1 ? ["/bin/sh", "-c", "exec \"\$0\"", only(argv)] : argv
+    # tmux interprets a single command argument as shell syntax. `env` passes that
+    # executable as data while preserving zero arguments, and writes nothing. It
+    # takes a name with `=` for an assignment, so that one goes through a shell,
+    # which can print its own warnings first.
+    length(argv) == 1 || return argv
+    name = only(argv)
+    occursin('=', name) ? ["/bin/sh", "-c", "exec \"\$0\"", name] : ["/usr/bin/env", name]
 end
 
 function _creation_args(

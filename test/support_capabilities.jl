@@ -67,17 +67,25 @@ using LibTmux
         @test LibTmux.MIRRORED_LAYOUT_MINIMUM_TMUX ==
               LibTmux._capability("layout-mirrored-main").since
         @test LibTmux.JSON_LAYOUT_MINIMUM_TMUX == LibTmux._capability("layout-json").since
+        @test LibTmux.PROGRAM_MINIMUM_TMUX == LibTmux._capability("program-owned").since
+        # A capability that works from the floor on has no gate of its own:
+        # its release is the floor constant that the version check reads.
+        argv = LibTmux._capability("program-argv")
+        @test argv.since === LibTmux.MINIMUM_TMUX_VERSION
+        @test argv.error == "LibTmux.UnsupportedTmuxVersion"
+        # So it lists no operation that the program run's own release refuses.
+        @test isdisjoint(argv.apis, LibTmux._capability("program-owned").apis)
     end
 
     # A development build ranks just below the release it names, so each
     # probe must pass at the registry release and refuse one step under it.
     @testset "every gate refuses below its registry release" begin
-        refuses(check) =
+        refuses(check, kind=UnsupportedCapability) =
             try
                 check()
                 false
             catch error
-                error isa UnsupportedCapability || rethrow()
+                error isa kind || rethrow()
                 true
             end
         raw(words...) =
@@ -100,12 +108,16 @@ using LibTmux
             "layout-without-checksum" => raw("select-layout", "not-a-layout"),
             "layout-mirrored-main" => layout("main-vertical-mirrored"),
             "layout-json" => layout("{\"layout\": {}}"),
+            "program-argv" => LibTmux._require_supported,
+            "program-owned" => LibTmux._require_program_release,
         )
         @test Set(keys(probes)) == Set(c.id for c in capabilities)
         for c in capabilities
             probe = probes[c.id]
-            @test !refuses(() -> probe(c.since))
-            @test refuses(() -> probe(below(c.since)))
+            # Each entry is refused with the error it names.
+            kind = getfield(LibTmux, Symbol(last(split(c.error, '.'))))
+            @test !refuses(() -> probe(c.since), kind)
+            @test refuses(() -> probe(below(c.since)), kind)
         end
 
         # A workaround covers its listed releases and their pre-release builds,
@@ -135,7 +147,8 @@ using LibTmux
     # Release numbers live in the registry. A literal in a gate would decide
     # a refusal that the manifest does not state.
     @testset "gate code holds no release literal" begin
-        for file in ("features.jl", "operations.jl", "topology.jl", "pane_io.jl")
+        gates = ("features.jl", "operations.jl", "topology.jl", "pane_io.jl", "program.jl")
+        for file in gates
             lines = readlines(joinpath(@__DIR__, "..", "src", file))
             code = join(filter(line -> !startswith(strip(line), "#"), lines), "\n")
             @test !occursin(r"\"3\.[0-9]+[a-z]?\"", code)

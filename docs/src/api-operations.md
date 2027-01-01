@@ -13,6 +13,30 @@ Private = false
 Order = [:module, :type, :function]
 ```
 
+## Owned programs
+
+Run a program from an argv vector in a pane the call creates, and read how it
+ended. [`run_program`](@ref) does the whole run; [`start_program`](@ref) returns
+a [`Program`](@ref) for a program that needs input or a look at its screen while
+it runs, and [`with_program`](@ref) closes that handle after a block. A
+`Program` takes `wait`, `fetch`, `kill` and `close`; the first three raise
+[`ProgramLost`](@ref) when the pane is gone or no longer holds the program, and
+`close` leaves a pane that holds something else. When only the removal of the
+pane fails, [`ProgramCleanupError`](@ref) keeps what the block or the run
+returned. No shell reads the argv, and the exit status comes from the pane tmux
+keeps. The three calls need tmux 3.7 or newer: an older daemon raises
+`UnsupportedCapability` before any pane exists. The end of a program's output
+can be missing when the program exits right after writing, as seen on tmux 3.7,
+3.7c and 3.8, while the exit status and signal are exact; the
+[compatibility page](compatibility.md) links the tmux source.
+
+```@autodocs
+Modules = [LibTmux]
+Pages = ["src/program.jl"]
+Private = false
+Order = [:module, :type, :function]
+```
+
 ## Pane input, capture, and paste buffers
 
 `BufferRef(identity, BufferID(name))` binds a buffer name to an observed

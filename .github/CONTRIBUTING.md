@@ -181,7 +181,9 @@ daemon.
 
 Below tmux 3.7 the control suites are skipped, and below 3.4 the named-buffer
 load, save and delete cases are skipped; `test/features.jl` asserts those
-refusals instead. Skips are warned in the log, and the matrix runner collects
+refusals instead. Below 3.7 the owned-program cases are skipped, and
+`test/program.jl` asserts on the real daemon that each entry point refuses and
+creates nothing. Skips are warned in the log, and the matrix runner collects
 them into its result file and the job summary. A skipped check is not a
 passing one.
 

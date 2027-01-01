@@ -45,6 +45,7 @@ const INTEGRATION_FILES = (
     "observation",
     "waits",
     "screen_waits",
+    "program",
     "observation_adversaries",
     "restart",
     "control_io",
