@@ -387,19 +387,10 @@ end
                 @test readlines(file) == ["start"]
             end
             # tmux can cut off what it records on the pane as well. The start
-            # fails then, and the program it started is still ended, also when the
-            # checks of that cleanup are cut off at first.
+            # completes it, and so does the cleanup of a start that is cancelled
+            # before, also when the checks for that are cut off at first.
             cut = raw"""
-                case "$*" in *'#{m/r:'*)
-                    if [ ! -e "$0.cleanup" ]; then
-                        touch "$0.cleanup"
-                        for argument; do
-                            shift
-                            case "$argument" in '#{&&:'*) argument= ;; esac
-                            set -- "$@" "$argument"
-                        done
-                    fi ;;
-                *respawn-pane*)
+                case "$*" in *respawn-pane*)
                     for argument; do
                         shift
                         case "$argument" in
@@ -410,17 +401,51 @@ end
                     "$real" "$@"
                     code=$?
                     until [ -e "$0.pid" ]; do sleep 0.1; done
+                    for i in $(seq 300); do [ -e "$0.hold" ] && sleep 0.1; done
                     exit "$code" ;;
+                *'#{m/r:'*)
+                    if [ ! -e "$0.cleanup" ]; then
+                        touch "$0.cleanup"
+                        for argument; do
+                            shift
+                            case "$argument" in '#{&&:'*) argument= ;; esac
+                            set -- "$@" "$argument"
+                        done
+                    fi ;;
                 esac
                 """
             scripted_program(server, cut) do scripted, script
-                file = script * ".pid"
-                failure = program_failure() do
-                    start_program(scripted, detached_argv(file, "HUP"); timeout=30)
+                file, hold, checked = script .* (".pid", ".hold", ".cleanup")
+                # tmux must still name the process, so this one keeps its terminal.
+                stays = ["sh", "-c", "echo \$\$ > \"\$1\"; exec sleep 300", "sh", file]
+                program = start_program(scripted, stays; timeout=30)
+                @test ispath(checked) && still_runs(file)
+                @test_throws DeadlineExceeded wait(program; timeout=0.5)
+                kill(program, Base.SIGKILL)
+                @test fetch(program; timeout=30).termsignal == Base.SIGKILL
+                close(program)
+                foreach(rm, (file, checked))
+                argv = detached_argv(file, "HUP")
+                touch(hold)
+                token = CancellationToken()
+                start = @async program_failure() do
+                    start_program(scripted, argv; timeout=60, cancel=token)
                 end
-                @test failure isa CommandError && failure.command == "start_program"
-                @test ispath(script * ".cleanup") && !still_runs(file)
+                @test timedwait(() -> ispath(file), 30) === :ok
+                cancel!(token)
+                @test fetch(start) isa RequestCancelled
+                rm(hold)
+                @test ispath(checked) && !still_runs(file)
                 @test panes_now() == entry && sessions_now() == ["keep"]
+                # A start completes the record of its own process only.
+                id, option = only(entry), LibTmux._PROGRAM_OPTION
+                pid = only(native("display-message", "-p", "-t", id, "#{pane_pid}"))
+                answers = map(("$pid ", pid, "1$pid ", "$pid sleep 1")) do record
+                    native("set-option", "-p", "-t", id, option, record)
+                    native("display-message", "-p", "-t", id, LibTmux._PROGRAM_UNFINISHED)
+                end
+                native("set-option", "-p", "-u", "-t", id, option)
+                @test only.(answers) == ("1", "1", "0", "0")
             end
         end
 

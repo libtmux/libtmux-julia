@@ -522,13 +522,26 @@ _program_launch_args(id, mark, launch) = vcat(
     [";", "set-option", "-p", "-F", "-t", id, _PROGRAM_OPTION, _PROGRAM_RECORD],
 )
 
+# tmux can cut the record off after the process ID. It is completed while `check`
+# holds, with the process ID that it has.
+const _PROGRAM_CUT = "#{m/r:^[0-9]+ *\$,#{$_PROGRAM_OPTION}}"
+function _program_completion(id, check)
+    whole = "#{s/ .*//:$_PROGRAM_OPTION} #{pane_start_command}"
+    ["if-shell", "-F", "-t", id, check, "set-option -p -F -t $id $_PROGRAM_OPTION '$whole'"]
+end
+# True in tmux for a record that was cut off while the pane still holds its process.
+const _PROGRAM_UNFINISHED = "#{&&:$_PROGRAM_CUT,#{==:#{pane_pid},#{s/ .*//:$_PROGRAM_OPTION}}}"
+const _PROGRAM_LAUNCHED = "#{?$_PROGRAM_UNFINISHED,cut,$_PROGRAM_SAME}"
+
 # Start the program in `pane` and return its process ID.
 function _program_launch(context, pane::PaneRef, mark, launch)
-    args = _program_launch_args(string(pane.id), mark, launch)
-    result, fields = _program_command(context, pane, args)
-    while fields === :cut
-        # The program has started: only the report is asked for again.
-        result, fields = _program_command(context, pane, String[])
+    id, state = string(pane.id), _PROGRAM_LAUNCHED
+    args = _program_launch_args(id, mark, launch)
+    result, fields = _program_command(context, pane, args; state)
+    while fields === :cut || (fields isa AbstractVector && last(fields) == "cut|")
+        # The program has started: only its record and the report are completed.
+        args = _program_completion(id, _PROGRAM_UNFINISHED)
+        result, fields = _program_command(context, pane, args; state)
     end
     pid = _program_recorded(fields)
     pid === nothing && throw(CommandError(result, "start_program"))
@@ -584,18 +597,14 @@ function _program_undo(program::Program, mark)
     pane = getfield(program, :_pane)
     context = _operation_context(getfield(program, :_server))
     id = string(pane.id)
-    target = ["if-shell", "-F", "-t", id]
     record = "#{$_PROGRAM_OPTION}"
     # After a fork that failed, tmux 3.7 gives the process ID -1 and 3.8 none.
     empty = "#{pane_dead_status}#{pane_dead_signal}#{s/-1//:pane_pid}$record"
     here = "#{==:#{pane_id}/#{pid}:#{start_time},$id/$(pane.server.generation)}"
     unused = "#{&&:$here,#{||:$(_program_waiting(mark)),#{==:$empty,}}}"
-    # tmux can cut the record off after the process ID, and then it is completed.
-    cut = "#{&&:$here,#{m/r:^[0-9]+ *\$,$record}}"
-    whole = "#{s/ .*//:$_PROGRAM_OPTION} #{pane_start_command}"
-    completion = "set-option -p -F -t $id $_PROGRAM_OPTION '$whole'"
-    args = vcat(target, [unused, "kill-pane -t $id", ";"], target, [cut, completion])
-    append!(args, _program_lookup(id))
+    cut = "#{&&:$here,$_PROGRAM_CUT}"
+    args = ["if-shell", "-F", "-t", id, unused, "kill-pane -t $id", ";"]
+    append!(args, _program_completion(id, cut), _program_lookup(id))
     # A check that tmux cuts off does nothing, so the line is sent until neither
     # holds.
     state = "#{?$unused,unused,#{?$cut,cut,$_PROGRAM_SAME}}"
@@ -665,7 +674,7 @@ function start_program(
     name, mark = _program_random(), _program_random()
     # A pane ID has at most ten digits.
     longest = "%" * "9"^10
-    report = _program_report(longest, _screen_marker())
+    report = _program_report(longest, _screen_marker(), _PROGRAM_LAUNCHED)
     _check_command_length(
         server,
         vcat(_program_launch_args(longest, mark, launch), [";"], report),
