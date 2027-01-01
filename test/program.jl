@@ -364,12 +364,13 @@ end
                 program = start_program(scripted, ["sh", "-c", counted]; timeout=30)
                 wait_for_text(server, program.pane, "ready"; baseline=true, timeout=30)
                 touch(script * ".refusal")
-                failure = program_failure(() -> kill(program, Base.SIGINT))
+                interrupt() = kill(program, Base.SIGINT; timeout=30)
+                failure = program_failure(interrupt)
                 rm(script * ".refusal")
                 @test failure isa CommandError && failure.command == "kill"
                 # A job that was cut off sends nothing, and is asked for again.
                 touch(script * ".job")
-                @test kill(program, Base.SIGINT) === nothing && !ispath(script * ".job")
+                @test interrupt() === nothing && !ispath(script * ".job")
                 wait_for_text(server, program.pane, "got 1"; baseline=true, timeout=30)
                 @test_throws DeadlineExceeded wait(program; timeout=0.5)
                 shown_rows = native("capture-pane", "-p", "-t", string(program.pane.id))
