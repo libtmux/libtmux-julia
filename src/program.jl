@@ -144,7 +144,7 @@ apply while the program runs: [`send_keys`](@ref) types into it and
 [`ProgramResult`](@ref), `kill` signals it and `close` removes the pane.
 The pane stays after the program exits so that its status and output can be
 read; only `close`, or [`with_program`](@ref) and [`run_program`](@ref) on the
-way out, removes it.
+way out, removes it, and only while it holds the program.
 
 Programs run through a [`Server`](@ref), with one tmux client process for each
 command. A [`ControlConnection`](@ref) has no program methods.
@@ -194,16 +194,16 @@ tmux reported:
 
 The call acted on nothing: it reports no status and signals no process.
 `close` on the program still returns normally, and after `:replaced` it
-removes the pane, which is the one `start_program` created, with whatever it
-holds by then.
+leaves the pane and what runs in it alone.
 
 `start_program` records the process ID and the command tmux gives for the pane,
-and every read compares both. tmux 3.8 names no process once the pane's
-terminal is closed, so there one replacement is not told apart: a run of the
-very same command, as `respawn-pane -k` without a command starts, that has
-exited before the next read. `fetch` then reports the status of that run. A
-pane that is emptied while the program runs hangs the program up: tmux 3.8 still
-reports that signal, and from 3.8a tmux reports nothing, which is `:replaced`.
+and every read and the removal compare both. tmux 3.8 names no process once the
+pane's terminal is closed, so there one replacement is not told apart: a run of
+the very same command, as `respawn-pane -k` without a command starts, that has
+exited before the next call. `fetch` then reports the status of that run, and
+`close` removes the pane. A pane that is emptied while the program runs hangs the
+program up: tmux 3.8 itself still reports that signal, and `close` removes an
+emptied pane there; from 3.8a tmux reports nothing, which is `:replaced`.
 
 versionadded: 0.1.2
 """
@@ -794,12 +794,12 @@ function _program_end(program::Program)
     end
 end
 
-# Remove the program's pane, and return once tmux reports that it is gone. Whether
-# a hook on the removal failed does not matter.
+# Remove the program's pane, and return once tmux reports that it is gone or that
+# it holds something else, which stays. tmux checks that in the command that removes
+# the pane. Whether a hook on the removal failed does not matter.
 function _program_remove(program::Program, context)
     pane, started = getfield(program, :_pane), getfield(program, :_pid)
-    id = string(pane.id)
-    own = "#{==:#{pane_id}/#{pid}:#{start_time},$id/$(pane.server.generation)}"
+    id, own = string(pane.id), _program_held(pane, started; running=false)
     while true
         args = ["if-shell", "-F", "-t", id, own, "kill-pane -t $id"]
         result, fields = _program_command(context, pane, args)
@@ -808,9 +808,8 @@ function _program_remove(program::Program, context)
         catch error
             # Another generation of the server never held this pane, and a
             # server that is gone holds nothing.
-            error isa StaleReference && return nothing
-            error isa ProgramLost || rethrow()
-            error.reason === :replaced || return nothing
+            error isa Union{ProgramLost,StaleReference} || rethrow()
+            return nothing
         end
     end
 end
@@ -822,9 +821,11 @@ Remove the program's pane and return `nothing`. tmux hangs up the pane's
 terminal, which ends a program that is still running unless it ignores the
 hangup; send `kill(program, Base.SIGKILL)` first to such a program. Nothing
 else is removed: the window and session go only when this pane was the last
-one in them. Closing twice is harmless, and so is closing after the pane or the
-server is already gone. The call returns once the pane is gone, also when a
-user's `after-kill-pane` hook fails.
+one in them. A pane that no longer holds the program stays, with what something
+else started in it; [`ProgramLost`](@ref) says how that is told. Closing twice is
+harmless, and so is closing after the pane or the server is already gone. The
+call returns once the pane is gone, also when a user's `after-kill-pane` hook
+fails.
 
 versionadded: 0.1.2
 """
@@ -842,9 +843,10 @@ end
     with_program(f, server, command; kwargs...)
 
 Start `command` as [`start_program`](@ref) does, call `f(program)` and return
-its value, removing the program's pane on the way out whether `f` returned or
-raised. When only the removal fails, a [`ProgramCleanupError`](@ref) holds the
-value of `f`. When `f` fails as well, a `CompositeException` holds both failures.
+its value, removing the program's pane on the way out, as `close` does, whether
+`f` returned or raised. When only the removal fails, a
+[`ProgramCleanupError`](@ref) holds the value of `f`. When `f` fails as well, a
+`CompositeException` holds both failures.
 
 # Examples
 
@@ -893,8 +895,8 @@ end
 
 Run `command` to its end and return its [`ProgramResult`](@ref). The call
 starts the program as [`start_program`](@ref) does, waits for it to exit, reads
-its status and the tail of its output as `fetch` does, and removes its pane.
-`max_bytes=0` reads the status alone.
+its status and the tail of its output as `fetch` does, and removes its pane as
+`close` does. `max_bytes=0` reads the status alone.
 
 `timeout` is one deadline for the start, the wait and the read. When it
 passes, or `cancel` fires, also within the start, the program is ended, its pane

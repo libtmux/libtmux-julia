@@ -940,11 +940,14 @@ exec $(repr(server.tmux)) "\$@"
         end
 
         @testset "a pane that something else respawned is not the program" begin
+            # The panes that hold something else in the end, which closing leaves.
+            left = String[]
             # A program that exits is itself on every release: tmux 3.8
             # names no process for its dead pane, and that is not a loss.
             @test run_program(server, ["sh", "-c", "exit 7"]; timeout=30).exitcode == 7
             with_program(server, ["sleep", "300"]) do program
                 id = string(program.pane.id)
+                push!(left, id)
                 fields = "#{pane_dead} #{pane_pid}"
                 holds() = native("display-message", "-p", "-t", id, fields)
                 started = holds()
@@ -982,6 +985,7 @@ exec $(repr(server.tmux)) "\$@"
                 with_program(server, [stubborn; "sh"; file; directory]) do program
                     @test timedwait(() -> ispath(file), 30) === :ok
                     id = string(program.pane.id)
+                    push!(left, id)
                     native("respawn-pane", "-k", "-t", id, detached_argv(other, "HUP")...)
                     @test timedwait(() -> ispath(other), 30) === :ok
                     for call in (() -> fetch(program; timeout=3), () -> kill(program))
@@ -999,6 +1003,8 @@ exec $(repr(server.tmux)) "\$@"
                 with_program(server, ["sh", "-c", "exit 7"]) do program
                     wait(program; timeout=30)
                     id = string(program.pane.id)
+                    # On tmux 3.8 itself an emptied pane is removed as the program's.
+                    release == "3.8" || push!(left, id)
                     native("respawn-pane", "-k", "-E", "-t", id)
                     for call in (() -> fetch(program; timeout=60), () -> kill(program))
                         failure = program_failure(call)
@@ -1021,6 +1027,8 @@ exec $(repr(server.tmux)) "\$@"
                 # Only tmux 3.8 itself still reports that end.
                 with_program(server, ["sleep", "300"]) do program
                     id = string(program.pane.id)
+                    # On tmux 3.8 itself an emptied pane is removed as the program's.
+                    release == "3.8" || push!(left, id)
                     native("respawn-pane", "-k", "-E", "-t", id)
                     ended = program_failure(() -> fetch(program; timeout=60))
                     if release == "3.8"
@@ -1041,10 +1049,110 @@ exec $(repr(server.tmux)) "\$@"
                 if LibTmux._version_at_least(release, "3.8")
                     @test fetch(program; timeout=30).exitcode == 7
                 else
+                    push!(left, id)
                     failure = program_failure(() -> fetch(program; timeout=30))
                     @test failure isa ProgramLost && failure.reason === :replaced
                 end
             end
+            @test Set(setdiff(panes_now(), entry)) == Set(left)
+            foreach(id -> native("kill-pane", "-t", id), left)
+            @test panes_now() == entry && sessions_now() == ["keep"]
+        end
+
+        @testset "a pane that holds something else is left alone" begin
+            mktempdir(; prefix="ltj-program-") do directory
+                count = 0
+                fresh(kind) = joinpath(directory, kind * string(count += 1))
+                runs(file) = ["sh", "-c", "echo \$\$ > \"\$1\"; exec sleep 60", "sh", file]
+                shows(id, format) = native("display-message", "-p", "-t", id, format)
+                ended(id) = shows(id, "#{pane_dead_status}") == ["9"]
+                # Take the pane `id` as another client would, with a process that
+                # runs, one that has closed its terminal too, or one that is over.
+                function take(id, how="runs")
+                    file = fresh("taken")
+                    how == "ended" || touch(file)
+                    argv = how == "runs" ? runs(file) : detached_argv(file, "HUP")
+                    how == "ended" && (argv = ["sh", "-c", "exit 9"])
+                    native("respawn-pane", "-k", "-t", id, argv...)
+                    ready() = how == "ended" ? ended(id) : filesize(file) > 0
+                    @test timedwait(ready, 30) === :ok
+                    file
+                end
+                # The process is unharmed and its pane is there. Then end both.
+                function unharmed(id, file)
+                    sleep(0.2)
+                    kept = id in panes_now()
+                    kept &= ispath(file) ? still_runs(file) : ended(id)
+                    native("kill-pane", "-t", id)
+                    ispath(file) && rm(file)
+                    kept && panes_now() == entry && sessions_now() == ["keep"]
+                end
+                new_pane() = only(setdiff(panes_now(), entry))
+
+                for how in ("runs", "closed", "ended"), argv in (["sleep", "300"], ["true"])
+                    program = start_program(server, argv; timeout=30)
+                    argv == ["true"] && wait(program; timeout=30)
+                    id = string(program.pane.id)
+                    file = take(id, how)
+                    @test close(program) === nothing && !isopen(program)
+                    @test unharmed(id, file)
+                end
+
+                # A run whose pane is taken, and one that is then cancelled.
+                for cancelled in (false, true)
+                    token = CancellationToken()
+                    run = @async program_failure() do
+                        interval, cancel = cancelled ? 2 : 0.05, token
+                        run_program(server, ["sleep", "300"]; interval, timeout=60, cancel)
+                    end
+                    sleeps() = native("list-panes", "-a", "-F", "#{pane_start_command}")
+                    @test timedwait(() -> "sleep 300" in sleeps(), 30) === :ok
+                    sleep(0.5)
+                    id = new_pane()
+                    file = take(id)
+                    cancelled && cancel!(token)
+                    failure = fetch(run)
+                    @test cancelled ? failure isa RequestCancelled :
+                          failure isa ProgramLost && failure.reason === :replaced
+                    @test unharmed(id, file)
+                end
+
+                # A hook holds up a start until its pane was taken: after the
+                # program was recorded, and the caller gives up, or while the
+                # pane still holds the placeholder.
+                for session in (nothing, keep), recorded in (true,)
+                    gate, started = fresh("gate"), fresh("started")
+                    touch(gate)
+                    hold = "run-shell 'while [ -e $gate ]; do sleep 0.1; done'"
+                    created = session === nothing ? "after-new-session" : "after-new-window"
+                    hook = recorded ? "after-set-option" : created
+                    recorded && (hold = "if-shell -F '#{@libtmux-program}' \"$hold\"")
+                    native("set-hook", "-g", hook, hold)
+                    token = CancellationToken()
+                    start = @async program_failure() do
+                        start_program(server, runs(started); session, timeout=60, cancel=token)
+                    end
+                    ready() = recorded ? ispath(started) : length(panes_now()) == 2
+                    @test timedwait(ready, 30) === :ok
+                    id = new_pane()
+                    file = take(id)
+                    recorded && cancel!(token)
+                    native("set-hook", "-gu", hook)
+                    rm(gate)
+                    failure = fetch(start)
+                    @test recorded ? failure isa RequestCancelled :
+                          failure isa CommandError &&
+                          occursin("respawned the new pane", sprint(showerror, failure))
+                    @test ispath(started) == recorded
+                    @test unharmed(id, file)
+                end
+            end
+            # The same command, run again and still running: only its process differs.
+            program = start_program(server, ["sleep", "300"]; timeout=30)
+            id = string(program.pane.id)
+            native("respawn-pane", "-k", "-t", id)
+            @test close(program) === nothing && id in panes_now()
+            native("kill-pane", "-t", id)
             @test panes_now() == entry && sessions_now() == ["keep"]
         end
 
