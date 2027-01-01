@@ -569,10 +569,10 @@ function _program_abandon(server::Server, mark)
     end
 end
 
-# Whether a removal found no pane `id`. tmux 3.7 still reports on a pane that has
-# left every session, for as long as a user's hook holds up its end.
-_program_unlinked(result::CommandResult, id) =
-    any(==("can't find pane: $id"), _stderr_lines(result))
+# Look for the pane `id` and list nothing. Without the pane this fails and ends the
+# command line before the report. The report does not tell: tmux 3.7 still gives one
+# for a pane that has left every session, while a user's hook holds up its end.
+_program_lookup(id) = [";", "list-panes", "-t", id, "-f", "0"]
 
 # End and remove what a start that failed left in the pane of `program`. The
 # client may have been cut off before it could report the process, so the pane is
@@ -595,13 +595,13 @@ function _program_undo(program::Program, mark)
     whole = "#{s/ .*//:$_PROGRAM_OPTION} #{pane_start_command}"
     completion = "set-option -p -F -t $id $_PROGRAM_OPTION '$whole'"
     args = vcat(target, [unused, "kill-pane -t $id", ";"], target, [cut, completion])
+    append!(args, _program_lookup(id))
     # A check that tmux cuts off does nothing, so the line is sent until neither
     # holds.
     state = "#{?$unused,unused,#{?$cut,cut,$_PROGRAM_SAME}}"
     fields = :cut
     while true
-        result, fields = _program_command(context, pane, args; state)
-        _program_unlinked(result, id) && break
+        _, fields = _program_command(context, pane, args; state)
         fields === :cut && continue
         fields isa AbstractVector && last(fields) in ("unused|", "cut|") || break
     end
@@ -816,10 +816,10 @@ end
 function _program_remove(program::Program, context)
     pane, started = getfield(program, :_pane), getfield(program, :_pid)
     id, own = string(pane.id), _program_held(pane, started; running=false)
+    args = ["if-shell", "-F", "-t", id, own, "kill-pane -t $id"]
+    append!(args, _program_lookup(id))
     while true
-        args = ["if-shell", "-F", "-t", id, own, "kill-pane -t $id"]
         result, fields = _program_command(context, pane, args)
-        _program_unlinked(result, id) && return nothing
         try
             _program_parse(result, fields, pane, started, "close")
         catch error
