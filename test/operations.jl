@@ -188,6 +188,12 @@ end
               ["./-name", "-argument"]
         @test LibTmux._pane_command_args(["/bin/-name", "-argument"], nothing) ==
               ["/bin/-name", "-argument"]
+        # One element starts without a shell, which could print into the pane.
+        # Only a name that `env` would take for an assignment needs one.
+        @test LibTmux._pane_command_args(["/bin/a b"], nothing) ==
+              ["/usr/bin/env", "/bin/a b"]
+        @test LibTmux._pane_command_args(["/bin/a=b"], nothing) ==
+              ["/bin/sh", "-c", "exec \"\$0\"", "/bin/a=b"]
     end
 end
 

@@ -128,9 +128,13 @@ function _pane_command_args(command, shell_command; encoder=_literal_tmux_argume
             "command executable cannot start with '-'; use './-name' or an absolute path",
         ),
     )
-    # tmux interprets a single command argument as shell syntax. A fixed
-    # wrapper passes that executable as data while preserving zero arguments.
-    length(argv) == 1 ? ["/bin/sh", "-c", "exec \"\$0\"", only(argv)] : argv
+    # tmux interprets a single command argument as shell syntax. `env` passes that
+    # executable as data while preserving zero arguments, and writes nothing. It
+    # takes a name with `=` for an assignment, so that one goes through a shell,
+    # which can print its own warnings first.
+    length(argv) == 1 || return argv
+    name = only(argv)
+    occursin('=', name) ? ["/bin/sh", "-c", "exec \"\$0\"", name] : ["/usr/bin/env", name]
 end
 
 function _creation_args(
